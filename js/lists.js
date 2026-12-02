@@ -1,4 +1,6 @@
 /* 這個檔案負責口袋名單與黑名單清單的顯示、移除和儲存。 */
+var personalRestaurantFilter = 'all';
+
 function getListEntryName(entry) {
   if (typeof entry === 'string') {
     return entry;
@@ -73,13 +75,89 @@ function getSavedPersonalRestaurants() {
     return personal && typeof personal === 'object' &&
       personal.restaurant && typeof personal.restaurant.name === 'string' &&
       personal.restaurant.name &&
-      (personal.visited || (Array.isArray(personal.tags) && personal.tags.length) ||
-        personal.note);
+      (personal.visited || (Number.isInteger(personal.rating) && personal.rating > 0) ||
+        (Array.isArray(personal.tags) && personal.tags.length) || personal.note);
+  });
+}
+
+function getPersonalVisitBadge(visitedAt) {
+  var visitDate;
+  var today;
+  var days;
+  if (!visitedAt) return '';
+
+  visitDate = new Date(String(visitedAt).slice(0, 10) + 'T12:00:00');
+  if (Number.isNaN(visitDate.getTime())) return '';
+  today = new Date();
+  today.setHours(12, 0, 0, 0);
+  days = Math.floor((today.getTime() - visitDate.getTime()) / 86400000);
+  if (days <= 0) return '今天';
+  if (days === 1) return '昨天';
+  if (days < 7) return days + ' 天前';
+  if (days < 30) return Math.floor(days / 7) + ' 週前';
+  return Math.floor(days / 30) + ' 個月前';
+}
+
+function getPersonalTagPresentation(tag) {
+  var value = String(tag).replace(/^#/, '');
+  var match = value.match(/^必點[（(](.*)[）)]$/);
+  if (match) {
+    return { text: '🍴 必點・' + match[1], className: 'personal-store-tag-must-order' };
+  }
+  if (value === '下次再訪' || value === '家庭聚餐' || value === '慶生') {
+    return { text: '#' + value, className: 'personal-store-tag-positive' };
+  }
+  if (value === '不會再來' || value === '有雷' || value === '要排隊') {
+    return { text: '#' + value, className: 'personal-store-tag-caution' };
+  }
+  return { text: '#' + value, className: 'personal-store-tag-default' };
+}
+
+function renderPersonalRestaurantFilters(entries) {
+  var filters = document.getElementById('personal-restaurants-filters');
+  var tags = [];
+  var allButton = document.createElement('button');
+  var button;
+  var tag;
+  var presentation;
+  var isSelected;
+
+  entries.forEach(function (entry) {
+    (Array.isArray(entry.personal.tags) ? entry.personal.tags : []).forEach(function (value) {
+      var normalizedTag = String(value).replace(/^#+/, '');
+      if (normalizedTag && tags.indexOf(normalizedTag) === -1) tags.push(normalizedTag);
+    });
+  });
+  if (personalRestaurantFilter !== 'all' && tags.indexOf(personalRestaurantFilter) === -1) {
+    personalRestaurantFilter = 'all';
+  }
+
+  filters.textContent = '';
+  allButton.className = 'personal-filter-chip';
+  allButton.type = 'button';
+  allButton.textContent = '全部';
+  allButton.setAttribute('data-personal-filter', 'all');
+  allButton.setAttribute('aria-pressed', String(personalRestaurantFilter === 'all'));
+  allButton.classList.toggle('is-selected', personalRestaurantFilter === 'all');
+  filters.appendChild(allButton);
+
+  tags.forEach(function (value) {
+    presentation = getPersonalTagPresentation(value);
+    button = document.createElement('button');
+    button.className = 'personal-filter-chip';
+    button.type = 'button';
+    button.textContent = presentation.text;
+    button.setAttribute('data-personal-filter', value);
+    isSelected = personalRestaurantFilter === value;
+    button.setAttribute('aria-pressed', String(isSelected));
+    button.classList.toggle('is-selected', isSelected);
+    filters.appendChild(button);
   });
 }
 
 function renderPersonalRestaurants() {
-  var entries = getSavedPersonalRestaurants();
+  var allEntries = getSavedPersonalRestaurants();
+  var entries;
   var list = document.getElementById('personal-restaurants-list');
   var i;
   var entry;
@@ -91,9 +169,27 @@ function renderPersonalRestaurants() {
   var details;
   var note;
   var mapLink;
-  var summary;
   var actions;
   var editButton;
+  var header;
+  var visitBadgeText;
+  var visitBadge;
+  var rating;
+  var tags;
+  var tag;
+  var tagPresentation;
+  var visitedCount;
+  var wishCount;
+  var avoidCount;
+
+  renderPersonalRestaurantFilters(allEntries);
+  entries = allEntries.filter(function (entry) {
+    return personalRestaurantFilter === 'all' ||
+      (Array.isArray(entry.personal.tags) &&
+        entry.personal.tags.some(function (tagValue) {
+          return String(tagValue).replace(/^#+/, '') === personalRestaurantFilter;
+        }));
+  });
 
   list.textContent = '';
   for (i = 0; i < entries.length; i += 1) {
@@ -104,27 +200,49 @@ function renderPersonalRestaurants() {
     item.className = 'entry-card personal-restaurant-entry';
     copy = document.createElement('div');
     copy.className = 'entry-copy';
+    header = document.createElement('div');
+    header.className = 'personal-restaurant-heading';
     title = document.createElement('strong');
     title.textContent = restaurant.name;
-    copy.appendChild(title);
+    header.appendChild(title);
+    visitBadgeText = personal.visited
+      ? getPersonalVisitBadge(personal.visitedAt) || '已去過'
+      : '';
+    if (visitBadgeText) {
+      visitBadge = document.createElement('span');
+      visitBadge.className = 'personal-restaurant-visit-badge';
+      visitBadge.textContent = visitBadgeText;
+      header.appendChild(visitBadge);
+    }
+    copy.appendChild(header);
 
     details = document.createElement('p');
     details.textContent = [restaurant.type, restaurant.address].filter(Boolean).join('・');
-    if (details.textContent) copy.appendChild(details);
-
-    if (personal.visited) {
-      note = document.createElement('p');
-      note.textContent = '我去過' +
-        (personal.visitedAt ? '・' + personal.visitedAt : '');
-      copy.appendChild(note);
+    details.className = 'personal-restaurant-details';
+    if (details.textContent) {
+      copy.appendChild(details);
     }
+
+    if (Number.isInteger(personal.rating) && personal.rating >= 1 && personal.rating <= 5) {
+      rating = document.createElement('p');
+      rating.className = 'personal-restaurant-rating';
+      rating.textContent = '★'.repeat(personal.rating) +
+        '☆'.repeat(5 - personal.rating) + ' 我的評分';
+      rating.setAttribute('aria-label', '我的評分 ' + personal.rating + ' 顆星');
+      copy.appendChild(rating);
+    }
+
     if (Array.isArray(personal.tags) && personal.tags.length) {
-      note = document.createElement('p');
-      note.textContent = personal.tags.map(function (tag) {
-        return '#' + String(tag).replace(/^#/, '');
-      }).join(' ');
-      note.className = 'personal-restaurant-tags';
-      copy.appendChild(note);
+      tags = document.createElement('div');
+      tags.className = 'personal-restaurant-tags';
+      personal.tags.forEach(function (personalTag) {
+        tagPresentation = getPersonalTagPresentation(personalTag);
+        tag = document.createElement('span');
+        tag.className = 'personal-store-tag ' + tagPresentation.className;
+        tag.textContent = tagPresentation.text;
+        tags.appendChild(tag);
+      });
+      copy.appendChild(tags);
     }
     if (typeof personal.note === 'string' && personal.note) {
       note = document.createElement('p');
@@ -156,20 +274,25 @@ function renderPersonalRestaurants() {
     list.appendChild(item);
   }
 
-  setHidden('personal-restaurants-empty', entries.length > 0);
-  summary = $('#personal-restaurants-summary');
-  if (summary) {
-    var visitedCount = entries.filter(function (entry) {
-      return entry.personal.visited === true;
-    }).length;
-    var wishCount = entries.filter(function (entry) {
-      return Array.isArray(entry.personal.tags) &&
-        entry.personal.tags.indexOf('下次再訪') !== -1;
-    }).length;
-    summary.textContent =
-      '共 ' + entries.length + ' 家店｜已去過 ' + visitedCount +
-      ' 家｜想再訪 ' + wishCount + ' 家';
-  }
+  visitedCount = allEntries.filter(function (savedEntry) {
+    return savedEntry.personal.visited === true;
+  }).length;
+  wishCount = allEntries.filter(function (savedEntry) {
+    return Array.isArray(savedEntry.personal.tags) &&
+      savedEntry.personal.tags.indexOf('下次再訪') !== -1;
+  }).length;
+  avoidCount = allEntries.filter(function (savedEntry) {
+    return Array.isArray(savedEntry.personal.tags) &&
+      savedEntry.personal.tags.indexOf('不會再來') !== -1;
+  }).length;
+  $('#personal-visited-count').textContent = String(visitedCount);
+  $('#personal-wish-count').textContent = String(wishCount);
+  $('#personal-avoid-count').textContent = String(avoidCount);
+  setHidden('personal-restaurants-empty', allEntries.length > 0);
+  setHidden(
+    'personal-restaurants-filter-empty',
+    allEntries.length === 0 || entries.length > 0 || personalRestaurantFilter === 'all'
+  );
   updateHomeListCounts();
 }
 
@@ -179,6 +302,14 @@ function updateHomeListCounts() {
   $('#blacklist-count').textContent = S.bl.length ? '(' + S.bl.length + ')' : '';
   $('#personal-restaurants-count').textContent = personalCount ? '(' + personalCount + ')' : '';
 }
+
+$('#personal-restaurants-filters').addEventListener('click', function (event) {
+  var button = event.target.closest('[data-personal-filter]');
+  if (!button) return;
+
+  personalRestaurantFilter = button.getAttribute('data-personal-filter');
+  renderPersonalRestaurants();
+});
 
 function renderMyCommunityReviews(reviews) {
   var list = $('#my-community-reviews-list');
@@ -472,39 +603,10 @@ document.addEventListener('click', function (event) {
 document.addEventListener('click', function (event) {
   var button = event.target.closest('[data-personal-edit]');
   var id;
-  var personal;
-  var restaurant;
 
   if (!button) return;
   id = button.getAttribute('data-personal-edit');
-  personal = S.personal[String(id)];
-  if (!personal || !personal.restaurant) return;
-
-  restaurant = {
-    id: String(id),
-    name: personal.restaurant.name,
-    category: personal.restaurant.type || '',
-    address: personal.restaurant.address || '',
-    mapUrl: personal.restaurant.mapUrl || '',
-    lat: null,
-    lng: null,
-    distance: null,
-    rating: null,
-    ratingCount: null,
-    tags: [],
-    structuredInfo: {}
-  };
-  if (!restaurantResults.some(function (item) {
-    return String(item.id) === String(restaurant.id);
-  })) {
-    restaurantResults.push(restaurant);
-  }
-  activeRestaurantDetailId = restaurant.id;
-  openRestaurantDetail(restaurant.id);
-  var backButton = $('#restaurant-detail .back-button');
-  if (backButton) {
-    backButton.setAttribute('data-go', 'my-restaurants');
-  }
+  openPersonalRecordEditor(id, 'my-restaurants');
 });
 
 renderSavedList('fav');

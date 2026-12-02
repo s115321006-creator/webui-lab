@@ -62,26 +62,28 @@ select:focus-visible {
 }
 
 .home-heading {
-  margin-bottom: 22px;
+  margin-bottom: 26px;
 }
 
 .home-heading h1 {
-  margin: 0 0 10px;
-  font-size: clamp(2rem, 6vw, 2.8rem);
-  letter-spacing: 0.02em;
+  margin: 0 0 8px;
+  color: #0d5a66;
+  font-size: clamp(2.15rem, 7vw, 2.75rem);
+  line-height: 1.12;
+  letter-spacing: 0.06em;
 }
 
 .home-heading p {
   margin: 0;
-  color: var(--muted);
-  font-size: 1.15rem;
+  color: #6a7b71;
+  font-size: 1.02rem;
 }
 
 .storage-note {
-  margin: 0 0 14px;
+  margin: 28px 8px 0;
   color: var(--muted);
-  font-size: 0.88rem;
-  line-height: 1.5;
+  font-size: 0.92rem;
+  line-height: 1.75;
 }
 
 .home-count:not(:empty) {
@@ -90,28 +92,94 @@ select:focus-visible {
 
 .home-actions {
   display: grid;
-  gap: 9px;
+  gap: 14px;
 }
 
 .home-action-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
-  margin-top: 2px;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.home-main-card {
+  display: flex;
+  width: 100%;
+  min-height: 120px;
+  align-items: center;
+  gap: 23px;
+  padding: 24px 31px;
+  border: 0;
+  border-radius: 28px;
+  color: #fff;
+  text-align: left;
+  box-shadow: none;
+  transition: transform 160ms ease, filter 160ms ease;
+}
+
+.home-main-card:hover {
+  filter: brightness(0.97);
+  transform: translateY(-1px);
+}
+
+.home-main-card-spin {
+  background: #e83b35;
+}
+
+.home-main-card-custom {
+  min-height: 115px;
+  background: #18654f;
+}
+
+.home-main-icon {
+  display: grid;
+  width: 78px;
+  height: 78px;
+  flex: 0 0 78px;
+  place-items: center;
+  border: 3px dashed currentColor;
+  border-radius: 50%;
+  font-size: 2.1rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.home-main-card-custom .home-main-icon {
+  width: 64px;
+  height: 64px;
+  flex-basis: 64px;
+  font-size: 2rem;
+}
+
+.home-main-copy {
+  display: grid;
+  gap: 3px;
+}
+
+.home-main-label {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+}
+
+.home-main-subtitle {
+  font-size: 1.02rem;
+  line-height: 1.4;
 }
 
 .home-action-card {
   position: relative;
   display: grid;
-  min-height: 82px;
+  min-height: 134px;
   place-items: center;
   align-content: center;
-  gap: 4px;
-  border: 1px solid #26332d;
-  border-radius: 16px;
+  gap: 9px;
+  border: 2px solid #26332d;
+  border-radius: 27px;
   background: var(--card-bg);
   color: var(--text);
-  font-weight: 750;
+  font-weight: 800;
   box-shadow: 0 2px 0 rgba(38, 51, 45, 0.05);
 }
 
@@ -122,13 +190,33 @@ select:focus-visible {
 
 .home-action-icon {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 56px;
+  height: 56px;
   place-items: center;
   border-radius: 50%;
-  background: #edf3e9;
+  border: 2px dashed #26332d;
+  background: transparent;
   color: #45594d;
-  font-size: 0.86rem;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.home-action-copy {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+}
+
+.home-action-label {
+  font-size: 1.34rem;
+  line-height: 1.1;
+}
+
+.home-action-subtitle {
+  color: #667a71;
+  font-size: 0.94rem;
+  font-weight: 500;
+  line-height: 1.2;
 }
 
 .home-action-card .home-count {
@@ -399,26 +487,197 @@ select:focus-visible {
   line-height: 1.55;
 }
 
-.personal-list-summary {
-  min-height: 38px;
+.personal-restaurants-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.personal-stat-card {
+  display: flex;
+  min-height: 82px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid #dfece4;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fff, #f3fbf5);
   color: var(--muted);
+}
+
+.personal-stat-card strong {
+  color: #278454;
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.personal-stat-card span {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.personal-stat-wish {
+  border-color: #f0dfb8;
+  background: linear-gradient(145deg, #fff, #fff9e9);
+}
+
+.personal-stat-wish strong {
+  color: #c58b1d;
+}
+
+.personal-stat-avoid {
+  border-color: #f0d7d9;
+  background: linear-gradient(145deg, #fff, #fff3f3);
+}
+
+.personal-stat-avoid strong {
+  color: #d65b63;
+}
+
+.personal-restaurants-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 8px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.personal-filter-chip {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1px solid #dfe5e1;
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text);
   font-size: 0.88rem;
-  line-height: 38px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.personal-filter-chip.is-selected {
+  border-color: #285d43;
+  background: #285d43;
+  color: #fff;
 }
 
 .personal-restaurant-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px;
   border-left: 5px solid var(--green);
   border-radius: 16px;
   box-shadow: 0 2px 10px rgba(31, 51, 40, 0.04);
 }
 
-.personal-restaurant-actions {
-  display: grid;
-  align-content: start;
+.personal-restaurant-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.personal-restaurant-entry > .entry-copy {
+  width: 100%;
+}
+
+.personal-restaurant-heading strong {
+  font-size: 1.05rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.personal-restaurant-visit-badge {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: #e8f4eb;
+  color: #347b4a;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.personal-restaurant-details {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.personal-restaurant-rating {
+  margin: 9px 0 0;
+  color: #d89c22;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.personal-restaurant-rating::first-letter {
+  color: #e9aa27;
+}
+
+.personal-restaurant-tags {
+  display: flex;
+  flex-wrap: wrap;
   gap: 7px;
-  min-width: 76px;
+  margin-top: 10px;
+}
+
+.personal-store-tag {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.personal-store-tag-must-order {
+  border-color: #f2d89d;
+  background: #fff5d8;
+  color: #8b6414;
+}
+
+.personal-store-tag-positive {
+  border-color: #c9e6d1;
+  background: #eaf7ed;
+  color: #317649;
+}
+
+.personal-store-tag-caution {
+  border-color: #f0cdd0;
+  background: #fff0f1;
+  color: #b94d56;
+}
+
+.personal-store-tag-default {
+  border-color: #ddd5f1;
+  background: #f4f0ff;
+  color: #69559c;
+}
+
+.personal-restaurant-note {
+  margin: 10px 0 0;
+  padding: 8px 0 8px 11px;
+  border-left: 3px solid #e8c85d;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.personal-restaurant-actions {
+  display: flex;
+  width: 100%;
+  gap: 9px;
 }
 
 .personal-navigation-button,
@@ -433,6 +692,7 @@ select:focus-visible {
 }
 
 .personal-navigation-button {
+  flex: 1 1 auto;
   border-color: var(--red);
   background: var(--red);
   color: #fff;
@@ -441,6 +701,42 @@ select:focus-visible {
 .personal-navigation-button:hover {
   background: #d83125;
   color: #fff;
+}
+
+.personal-edit-button {
+  flex: 0 0 82px;
+}
+
+.personal-rating-choices {
+  display: flex;
+  gap: 5px;
+  margin: 0 0 14px;
+}
+
+.personal-rating-label {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.personal-rating-choices button {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: #cbd0cc;
+  font-size: 1.55rem;
+}
+
+.personal-rating-choices button.is-selected {
+  color: #e5a528;
+}
+
+.personal-rating-choices button:focus-visible,
+.personal-filter-chip:focus-visible {
+  outline: 3px solid #79b992;
+  outline-offset: 2px;
 }
 
 .empty-state {
@@ -1455,64 +1751,199 @@ a.google-review-author {
   resize: vertical;
 }
 
-.restaurant-personal-form {
+.personal-record-screen {
+  width: min(100%, 470px);
+  margin: 0 auto;
+}
+
+.personal-record-heading {
+  margin-bottom: 14px;
+}
+
+.personal-record-heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.personal-record-form {
   display: grid;
+  gap: 12px;
+}
+
+.personal-editor-card {
+  padding: 17px;
+  border: 1px solid #d7e1d5;
+  border-radius: 20px;
+  background: #fff;
+}
+
+.personal-visit-heading,
+.personal-editor-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.personal-visit-heading label,
+.personal-editor-card-heading h2,
+.personal-order-card h2,
+.personal-note-card label {
+  margin: 0;
+  color: #17251f;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.personal-editor-card-heading span {
+  color: #6a7b71;
+  font-size: 0.84rem;
+}
+
+.personal-visit-toggle {
+  position: relative;
+  width: 52px;
+  height: 30px;
+  margin: 0;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #b8c2bb;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.personal-visit-toggle::after {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  content: "";
+  transition: transform 140ms ease;
+}
+
+.personal-visit-toggle:checked {
+  background: #2da160;
+}
+
+.personal-visit-toggle:checked::after {
+  transform: translateX(22px);
+}
+
+.personal-visit-toggle:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.personal-visit-date-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 14px;
 }
 
-.restaurant-personal-form > label:not(.checkbox-label) {
-  margin-top: 5px;
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-
-.restaurant-personal-form input:not([type="checkbox"]),
-.restaurant-personal-form textarea {
+.personal-record-form input[type="date"],
+.personal-custom-tag-row input,
+.personal-note-card textarea {
   width: 100%;
-  min-height: 42px;
-  padding: 9px 10px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 12px;
   border: 1px solid #dce5da;
-  border-radius: 10px;
+  border-radius: 12px;
   background: #f5f8f3;
   color: #17251f;
   font: inherit;
 }
 
-.restaurant-personal-form input[type="date"]:disabled {
+.personal-record-form input[type="date"]:disabled {
   opacity: 0.55;
 }
 
-.restaurant-personal-form textarea {
-  resize: vertical;
+.personal-date-shortcut,
+.personal-add-button {
+  min-width: 58px;
+  min-height: 42px;
+  padding: 7px 12px;
+  border: 1px solid #d7e1d5;
+  border-radius: 999px;
+  background: #fff;
+  color: #17251f;
+  font-weight: 750;
 }
 
-.restaurant-personal-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.personal-rating-card .personal-rating-choices {
+  gap: 3px;
+  margin: 9px 0 0;
 }
 
+.personal-rating-card .personal-rating-choices button {
+  min-width: 42px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 2rem;
+}
+
+.personal-tag-editor-card {
+  display: grid;
+  gap: 13px;
+}
+
+.personal-selected-tags,
 .restaurant-personal-tag-choices {
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
 }
 
-.personal-tag-choice {
-  min-height: 36px;
-  padding: 6px 11px;
-  border: 1px solid #d5c4f2;
+.personal-selected-tags:empty {
+  display: none;
+}
+
+.personal-selected-tag {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
   border-radius: 999px;
-  background: #f5f0ff;
-  color: #60458d;
-  font-size: 0.82rem;
+  background: #e4f3e8;
+  color: #285d43;
+  font-size: 0.83rem;
+  font-weight: 750;
+}
+
+.personal-selected-tag.personal-selected-order {
+  background: #ffcf52;
+  color: #5b4310;
+}
+
+.personal-tag-group h3 {
+  margin: 0 0 7px;
+  color: #758379;
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.personal-tag-group .restaurant-personal-tag-choices {
+  gap: 7px;
+}
+
+.personal-tag-choice {
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid #d7e1d5;
+  border-radius: 999px;
+  background: #fff;
+  color: #17251f;
+  font-size: 0.84rem;
   font-weight: 700;
   transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
 }
 
 .personal-tag-choice:hover {
-  background: #ece2ff;
+  background: #f3f8f2;
 }
 
 .personal-tag-choice[aria-pressed="true"] {
@@ -1521,38 +1952,56 @@ a.google-review-author {
   color: #ffffff;
 }
 
-.my-review-delete {
-  border-color: #9d5a50;
-  color: #ffaaa0;
-}
-
-.restaurant-personal-must-order {
+.personal-custom-tag-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
 }
 
-.restaurant-personal-must-order .button {
-  min-height: 42px;
-  padding: 8px 12px;
-  white-space: nowrap;
+.personal-add-button {
+  min-width: 64px;
+  border-radius: 12px;
+  border-color: #26332d;
+  font-weight: 800;
 }
 
-.restaurant-personal-tag {
-  padding: 4px 9px;
-  border: 1px solid #c8b7e8;
-  border-radius: 999px;
-  background: #f0eaff;
-  color: #5e458d;
-  font-size: 0.8rem;
-  font-weight: 700;
+.personal-order-card,
+.personal-note-card {
+  display: grid;
+  gap: 12px;
 }
 
-.restaurant-personal-note {
-  margin: 2px 0 0;
-  color: #748278;
-  font-size: 0.78rem;
-  line-height: 1.45;
+.personal-note-card textarea {
+  min-height: 116px;
+  resize: vertical;
+}
+
+.personal-record-save {
+  min-height: 52px;
+}
+
+.personal-record-privacy {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.restaurant-personal-entry-point > p {
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.restaurant-personal-entry-point .button {
+  width: 100%;
+  margin-top: 5px;
+}
+
+.my-review-delete {
+  border-color: #9d5a50;
+  color: #ffaaa0;
 }
 
 .restaurant-map-button {
@@ -1750,10 +2199,123 @@ a.google-review-author {
     color: #ffffff;
   }
 
+  .personal-editor-card {
+    border-color: var(--border);
+    background: var(--card-bg);
+  }
+
+  .personal-visit-heading label,
+  .personal-editor-card-heading h2,
+  .personal-order-card h2,
+  .personal-note-card label {
+    color: var(--text);
+  }
+
+  .personal-editor-card-heading span,
+  .personal-tag-group h3 {
+    color: var(--muted);
+  }
+
+  .personal-record-form input[type="date"],
+  .personal-custom-tag-row input,
+  .personal-note-card textarea {
+    border-color: var(--border);
+    background: #1b2820;
+    color: var(--text);
+  }
+
+  .personal-date-shortcut,
+  .personal-add-button,
+  .personal-tag-choice {
+    border-color: var(--border);
+    background: var(--card-bg);
+    color: var(--text);
+  }
+
+  .personal-tag-choice[aria-pressed="true"] {
+    border-color: #a98ae2;
+    background: #7553ae;
+    color: #ffffff;
+  }
+
+  .personal-selected-tag {
+    background: #294a35;
+    color: #b6e6c1;
+  }
+
+  .personal-selected-tag.personal-selected-order {
+    background: #604d21;
+    color: #ffe08c;
+  }
+
   .community-review-warning {
     border-color: #79683b;
     background: #3d3522;
     color: #f0dfab;
+  }
+
+  .personal-storage-note {
+    border-color: #79683b;
+    background: #3d3522;
+    color: #f0dfab;
+  }
+
+  .personal-stat-card {
+    border-color: var(--border);
+    background: var(--card-bg);
+  }
+
+  .personal-stat-card strong {
+    color: #7bd49d;
+  }
+
+  .personal-stat-wish strong {
+    color: #f2c65f;
+  }
+
+  .personal-stat-avoid strong {
+    color: #f08a91;
+  }
+
+  .personal-filter-chip {
+    border-color: var(--border);
+    background: var(--card-bg);
+    color: var(--text);
+  }
+
+  .personal-filter-chip.is-selected {
+    border-color: #4a9b69;
+    background: #32794f;
+    color: #fff;
+  }
+
+  .personal-restaurant-visit-badge {
+    background: #294a35;
+    color: #a5e0b5;
+  }
+
+  .personal-store-tag-must-order {
+    border-color: #69582b;
+    background: #463a20;
+    color: #f4d988;
+  }
+
+  .personal-store-tag-positive {
+    border-color: #365d42;
+    background: #263d2d;
+    color: #a9deb5;
+  }
+
+  .personal-store-tag-caution {
+    border-color: #71444a;
+    background: #482d31;
+    color: #f0a6ac;
+  }
+
+  .personal-store-tag-default {
+    border-color: #55486f;
+    background: #352e45;
+    color: #d3c2f4;
   }
 }
 
@@ -1775,8 +2337,8 @@ a.google-review-author {
     padding: 13px;
   }
 
-  .restaurant-personal-must-order {
-    grid-template-columns: 1fr;
+  .personal-visit-date-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 }
 

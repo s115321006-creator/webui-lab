@@ -11,7 +11,9 @@ var restaurantMap = null;
 var restaurantMapTiles = null;
 var alternateVegetarianSearch = null;
 var activeRestaurantDetailId = null;
+var personalEditorReturnScreen = 'my-restaurants';
 var communityReviewSubmissionInProgress = false;
+var activePersonalRating = 0;
 
 
 function setRestaurantSearchState(state, message) {
@@ -349,16 +351,13 @@ function openRestaurantDetail(restaurantId) {
     return String(item.id) === String(restaurantId);
   })[0];
   var stars;
-  var personal;
   var ratingCount;
   var structuredInfo;
   var structuredItems;
   var introduction;
-  var personalTags;
   var ratingElement;
   var ratingStars;
   var ratingValue;
-  var personalTagsDisplay;
 
   if (!restaurant) {
     toast('找不到這間餐廳。');
@@ -368,7 +367,6 @@ function openRestaurantDetail(restaurantId) {
   activeRestaurantDetailId = restaurant.id;
   $('#restaurant-detail-title').textContent = restaurant.name;
   $('#restaurant-detail-name').textContent = restaurant.name;
-  personal = getRestaurantPersonal(restaurant.id);
 
   ratingCount = Number(restaurant.ratingCount) || 0;
   ratingElement = $('#restaurant-detail-rating');
@@ -489,32 +487,69 @@ function openRestaurantDetail(restaurantId) {
   var blacklistButton = $('#restaurant-detail-blacklist');
   blacklistButton.textContent = isRestaurantBlacklisted(restaurant) ? '⊘ 已加入黑名單' : '⊘ 加入黑名單';
 
+  loadCommunityReviews(restaurant);
+  go('restaurant-detail');
+}
+
+function getRestaurantForPersonalEditor(restaurantId) {
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(restaurantId);
+  })[0];
+  var saved = S.personal[String(restaurantId)];
+  var snapshot;
+
+  if (restaurant) return restaurant;
+  if (!saved || !saved.restaurant) return null;
+
+  snapshot = saved.restaurant;
+  return {
+    id: String(restaurantId),
+    name: snapshot.name,
+    category: snapshot.type || '',
+    address: snapshot.address || '',
+    mapUrl: snapshot.mapUrl || '',
+    lat: null,
+    lng: null,
+    distance: null,
+    rating: null,
+    ratingCount: null,
+    tags: [],
+    structuredInfo: {}
+  };
+}
+
+function openPersonalRecordEditor(restaurantId, returnScreen) {
+  var restaurant = getRestaurantForPersonalEditor(restaurantId);
+  var personal;
+
+  if (!restaurant) {
+    toast('找不到這間餐廳的私人紀錄。');
+    return;
+  }
+  if (!restaurantResults.some(function (item) {
+    return String(item.id) === String(restaurant.id);
+  })) {
+    restaurantResults.push(restaurant);
+  }
+
+  activeRestaurantDetailId = restaurant.id;
+  personalEditorReturnScreen = returnScreen || 'my-restaurants';
+  personal = getRestaurantPersonal(restaurant.id);
+  $('#personal-record-title').textContent = restaurant.name;
   $('#restaurant-personal-visited').checked = personal.visited === true;
   $('#restaurant-personal-visited-date').value =
     personal.visitedAt ? String(personal.visitedAt).slice(0, 10) : '';
   $('#restaurant-personal-visited-date').disabled = personal.visited !== true;
+  syncPersonalRatingChoices(personal.rating);
   $('#restaurant-personal-tags').value = Array.isArray(personal.tags)
     ? personal.tags.join(', ')
     : '';
   syncPersonalTagChoices();
+  $('#personal-custom-tag').value = '';
   $('#restaurant-personal-must-order').value = '';
-  $('#restaurant-personal-note').value = typeof personal.note === 'string'
-    ? personal.note
-    : '';
-  personalTagsDisplay = $('#restaurant-personal-tags-display');
-  personalTagsDisplay.textContent = '';
-  personalTags = Array.isArray(personal.tags) ? personal.tags : [];
-  personalTags.forEach(function (tag) {
-    appendTextElement(
-      personalTagsDisplay,
-      'span',
-      'restaurant-personal-tag',
-      '#' + String(tag).replace(/^#/, '')
-    );
-  });
-
-  loadCommunityReviews(restaurant);
-  go('restaurant-detail');
+  $('#restaurant-personal-note').value =
+    typeof personal.note === 'string' ? personal.note : '';
+  go('personal-record-editor');
 }
 
 function renderRestaurantCard(restaurant) {
@@ -1066,12 +1101,47 @@ function parsePersonalTags(value) {
 
 function syncPersonalTagChoices() {
   var tags = parsePersonalTags($('#restaurant-personal-tags').value);
-  document.querySelectorAll('#restaurant-personal-tag-choices [data-personal-tag]')
+  document.querySelectorAll('#personal-record-editor [data-personal-tag]')
     .forEach(function (button) {
       button.setAttribute(
         'aria-pressed',
         tags.indexOf(button.getAttribute('data-personal-tag')) !== -1
       );
+    });
+  renderPersonalTagSelections(tags);
+}
+
+function renderPersonalTagSelections(tags) {
+  var selectedTags = document.getElementById('personal-selected-tags');
+  var selectedOrders = document.getElementById('personal-selected-orders');
+  var tagCount = document.getElementById('personal-tag-count');
+
+  selectedTags.textContent = '';
+  selectedOrders.textContent = '';
+  tags.forEach(function (value) {
+    var isMustOrder = /^必點[（(].*[）)]$/.test(value);
+    var tag = document.createElement('button');
+    tag.type = 'button';
+    tag.className = 'personal-selected-tag' +
+      (isMustOrder ? ' personal-selected-order' : '');
+    tag.setAttribute('data-remove-personal-tag', value);
+    tag.setAttribute('aria-label', '移除標籤 ' + value);
+    tag.textContent = (isMustOrder ? '' : '#') +
+      value.replace(/^必點[（(]/, '').replace(/[）)]$/, '') + ' ×';
+    (isMustOrder ? selectedOrders : selectedTags).appendChild(tag);
+  });
+  tagCount.textContent = '已選 ' + tags.length + ' / 20';
+}
+
+function syncPersonalRatingChoices(rating) {
+  activePersonalRating = Number.isInteger(Number(rating))
+    ? Math.max(0, Math.min(5, Number(rating)))
+    : 0;
+  document.querySelectorAll('#restaurant-personal-rating [data-personal-rating]')
+    .forEach(function (button) {
+      var value = Number(button.getAttribute('data-personal-rating'));
+      button.classList.toggle('is-selected', value <= activePersonalRating);
+      button.setAttribute('aria-pressed', String(value === activePersonalRating));
     });
 }
 
@@ -1089,20 +1159,97 @@ function updatePersonalTags(tags) {
 
 $('#restaurant-personal-tags').addEventListener('input', syncPersonalTagChoices);
 
-$('#restaurant-personal-tag-choices').addEventListener('click', function (event) {
-  var button = event.target.closest('[data-personal-tag]');
-  var tags;
-  var selectedTag;
+$('#restaurant-personal-rating').addEventListener('click', function (event) {
+  var button = event.target.closest('[data-personal-rating]');
+  var rating;
   if (!button) return;
+  rating = Number(button.getAttribute('data-personal-rating'));
+  syncPersonalRatingChoices(activePersonalRating === rating ? 0 : rating);
+});
 
-  tags = parsePersonalTags($('#restaurant-personal-tags').value);
-  selectedTag = button.getAttribute('data-personal-tag');
-  if (tags.indexOf(selectedTag) === -1) {
-    tags.push(selectedTag);
-  } else {
-    tags = tags.filter(function (tag) { return tag !== selectedTag; });
+$('#restaurant-personal-form').addEventListener('click', function (event) {
+  var removeButton = event.target.closest('[data-remove-personal-tag]');
+  var tagButton = event.target.closest('[data-personal-tag]');
+  var tags;
+  var value;
+  var selectedTag;
+  var dateButton = event.target.closest('[data-visit-date]');
+  var date;
+
+  if (removeButton) {
+    value = removeButton.getAttribute('data-remove-personal-tag');
+    tags = parsePersonalTags($('#restaurant-personal-tags').value)
+      .filter(function (tag) { return tag !== value; });
+    updatePersonalTags(tags);
+    return;
   }
+
+  if (tagButton) {
+    tags = parsePersonalTags($('#restaurant-personal-tags').value);
+    selectedTag = tagButton.getAttribute('data-personal-tag');
+    if (tags.indexOf(selectedTag) === -1) {
+      if (tags.length >= 20) {
+        toast('私人標籤最多可輸入 20 個。');
+        return;
+      }
+      tags.push(selectedTag);
+    } else {
+      tags = tags.filter(function (tag) { return tag !== selectedTag; });
+    }
+    updatePersonalTags(tags);
+    return;
+  }
+
+  if (!dateButton) return;
+  date = new Date();
+  date.setHours(12, 0, 0, 0);
+  if (dateButton.getAttribute('data-visit-date') === 'yesterday') {
+    date.setDate(date.getDate() - 1);
+  }
+  $('#restaurant-personal-visited').checked = true;
+  $('#restaurant-personal-visited-date').disabled = false;
+  $('#restaurant-personal-visited-date').value = [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0')
+  ].join('-');
+});
+
+$('#restaurant-personal-form').addEventListener('change', function (event) {
+  if (event.target.id === 'restaurant-personal-visited') {
+    $('#restaurant-personal-visited-date').disabled = !event.target.checked;
+  }
+});
+
+$('#personal-custom-tag-add').addEventListener('click', function () {
+  var input = $('#personal-custom-tag');
+  var tag = input.value.trim().replace(/^#+/, '');
+  var tags = parsePersonalTags($('#restaurant-personal-tags').value);
+
+  if (!tag) {
+    toast('請先輸入標籤名稱。');
+    input.focus();
+    return;
+  }
+  if (/[,，;；]/.test(tag)) {
+    toast('一次只能加入一個標籤。');
+    input.focus();
+    return;
+  }
+  if (tags.indexOf(tag) === -1 && tags.length >= 20) {
+    toast('私人標籤最多可輸入 20 個。');
+    return;
+  }
+  if (tags.indexOf(tag) === -1) tags.push(tag);
   updatePersonalTags(tags);
+  input.value = '';
+});
+
+$('#personal-custom-tag').addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    $('#personal-custom-tag-add').click();
+  }
 });
 
 $('#restaurant-personal-must-order-add').addEventListener('click', function () {
@@ -1122,9 +1269,20 @@ $('#restaurant-personal-must-order-add').addEventListener('click', function () {
 
   tag = '必點(' + dishName + ')';
   tags = parsePersonalTags($('#restaurant-personal-tags').value);
+  if (tags.indexOf(tag) === -1 && tags.length >= 20) {
+    toast('私人標籤最多可輸入 20 個。');
+    return;
+  }
   if (tags.indexOf(tag) === -1) tags.push(tag);
   updatePersonalTags(tags);
   $('#restaurant-personal-must-order').value = '';
+});
+
+$('#restaurant-personal-must-order').addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    $('#restaurant-personal-must-order-add').click();
+  }
 });
 
 $('#restaurant-personal-visited').addEventListener('change', function () {
@@ -1135,11 +1293,17 @@ $('#restaurant-personal-visited').addEventListener('change', function () {
   }
 });
 
+$('#restaurant-personal-edit').addEventListener('click', function () {
+  openPersonalRecordEditor(activeRestaurantDetailId, 'restaurant-detail');
+});
+
+$('#personal-record-back').addEventListener('click', function () {
+  go(personalEditorReturnScreen);
+});
+
 $('#restaurant-personal-form').addEventListener('submit', function (event) {
   event.preventDefault();
-  var restaurant = restaurantResults.filter(function (item) {
-    return String(item.id) === String(activeRestaurantDetailId);
-  })[0];
+  var restaurant = getRestaurantForPersonalEditor(activeRestaurantDetailId);
   var visited = $('#restaurant-personal-visited').checked;
   var visitedDate = $('#restaurant-personal-visited-date').value;
   var uniqueTags = parsePersonalTags($('#restaurant-personal-tags').value);
@@ -1161,23 +1325,19 @@ $('#restaurant-personal-form').addEventListener('submit', function (event) {
   personal = {
     visited: visited,
     visitedAt: visited ? visitedDate : '',
+    rating: activePersonalRating,
     tags: uniqueTags,
     note: note,
     restaurant: getPersonalRestaurantSnapshot(restaurant)
   };
-  if (!personal.visited && !personal.tags.length && !personal.note) {
+  if (!personal.visited && !personal.rating && !personal.tags.length && !personal.note) {
     delete S.personal[String(restaurant.id)];
   } else {
     S.personal[String(restaurant.id)] = personal;
   }
   if (!save()) return;
   renderPersonalRestaurants();
-
-  var tagsDisplay = $('#restaurant-personal-tags-display');
-  tagsDisplay.textContent = '';
-  uniqueTags.forEach(function (tag) {
-    appendTextElement(tagsDisplay, 'span', 'restaurant-personal-tag', '#' + tag);
-  });
+  go(personalEditorReturnScreen);
   toast('私人紀錄已儲存。');
 });
 
