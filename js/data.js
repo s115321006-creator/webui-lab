@@ -79,7 +79,7 @@ var TW_AREA_CENTERS = {
 };
 
 // 前後端共用同一份分類設定，避免轉盤名稱和搜尋條件不一致。
-var CATEGORY_CONFIG_PROMISE = fetch('/data/categories.json').then(function (response) {
+var CATEGORY_CONFIG_PROMISE = fetch('data/categories.json').then(function (response) {
   if (!response.ok) {
     throw new Error('分類資料載入失敗。');
   }

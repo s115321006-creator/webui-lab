@@ -4,6 +4,10 @@ var WHEEL_OPTIONS = [];
 var wheelRotation = 0;
 var wheelIsSpinning = false;
 var selectedWheelCategory = null;
+var customWheelActive = false;
+var CUSTOM_WHEEL_COLORS = [
+  '#277da1', '#43aa8b', '#90be6d', '#f9c74f', '#f9844a', '#f94144'
+];
 
 function getWheelOptions() {
   var options = [];
@@ -44,8 +48,8 @@ function renderWheel() {
   var graphic = $('#wheel-graphic');
   var center = 180;
   var radius = 176;
-  var segmentAngle = 360 / WHEEL_OPTIONS.length;
   var labelRadius = radius * 0.66;
+  var segmentAngle = 360 / WHEEL_OPTIONS.length;
   var i;
   var startAngle;
   var endAngle;
@@ -56,6 +60,7 @@ function renderWheel() {
   var labelRadians;
   var labelX;
   var labelY;
+  var wheelLabel;
   var path;
   var label;
   var largeArc;
@@ -81,7 +86,8 @@ function renderWheel() {
         ' A ' + radius + ' ' + radius + ' 0 ' + largeArc + ' 1 ' +
         (center + radius * Math.cos(endRadians)) + ' ' +
         (center + radius * Math.sin(endRadians)) + ' Z',
-      fill: WHEEL_OPTIONS[i].color,
+      fill: WHEEL_OPTIONS[i].color ||
+        CUSTOM_WHEEL_COLORS[i % CUSTOM_WHEEL_COLORS.length],
       class: 'wheel-segment'
     });
     graphic.appendChild(path);
@@ -93,9 +99,13 @@ function renderWheel() {
       'text-anchor': 'middle',
       'dominant-baseline': 'central',
       transform: 'rotate(' + uprightAngle + ' ' + labelX + ' ' + labelY + ')',
-      'font-size': String(Math.min(15, (radius - labelRadius) * 1.8 / WHEEL_OPTIONS[i].label.length))
+      'font-size': String(Math.min(15, (radius - labelRadius) * 1.8 /
+        (WHEEL_OPTIONS[i].label.length + (WHEEL_OPTIONS[i].emoji ? 2 : 0))))
     });
-    label.textContent = WHEEL_OPTIONS[i].label;
+    wheelLabel = WHEEL_OPTIONS[i].emoji && WHEEL_OPTIONS[i].showEmoji !== false
+      ? WHEEL_OPTIONS[i].emoji + ' ' + WHEEL_OPTIONS[i].label
+      : WHEEL_OPTIONS[i].label;
+    label.textContent = wheelLabel;
     graphic.appendChild(label);
   }
 
@@ -116,6 +126,8 @@ function finishSpin(index, button, graphic, result) {
   button.textContent = '不喜歡，重轉';
   result.textContent = '今天吃：' + option.label + '！';
   selectedWheelCategory = option;
+  $('#wheel-result-actions').classList.toggle('is-custom', customWheelActive);
+  setHidden('find-restaurants', customWheelActive);
   graphic.setAttribute('aria-label', '抽中' + option.label);
   setHidden('wheel-result-actions', false);
   wheelIsSpinning = false;
@@ -183,12 +195,60 @@ $('#start-spin').addEventListener('click', function () {
   }
 
   WHEEL_OPTIONS = options;
+  customWheelActive = false;
+  $('#wheel-title').textContent = '轉盤';
+  $('#wheel-back').setAttribute('data-go', 'filter');
+  $('#wheel-back').setAttribute('aria-label', '返回篩選');
+  $('#wheel-filter-button').setAttribute('data-go', 'filter');
+  setHidden('wheel-filter-button', false);
+  $('#wheel-result-actions').classList.remove('is-custom');
+  $('#wheel-intro').textContent = '轉盤停下來時，指針指到的就是今天的選擇！';
   renderWheel();
   go('wheel');
   spinWheel();
 });
 
 $('#spin-again').addEventListener('click', spinWheel);
+
+function startCustomWheel(wheel) {
+  var activeOptions = wheel.options.filter(function (option) {
+    var linkedRestaurant;
+    if (!option.restaurantId) {
+      return true;
+    }
+    linkedRestaurant = S.custR.filter(function (restaurant) {
+      return restaurant.id === option.restaurantId;
+    })[0];
+    if (!linkedRestaurant || !linkedRestaurant.lastEaten) {
+      return true;
+    }
+    return !wasRecentlyEaten(linkedRestaurant.lastEaten);
+  });
+
+  if (!activeOptions.length) {
+    toast('轉盤裡的餐廳最近都吃過了，請稍後再轉。');
+    return;
+  }
+
+  customWheelActive = true;
+  WHEEL_OPTIONS = activeOptions.map(function (option, index) {
+    return {
+      label: option.label,
+      emoji: option.emoji,
+      showEmoji: wheel.showEmoji,
+      color: CUSTOM_WHEEL_COLORS[index % CUSTOM_WHEEL_COLORS.length]
+    };
+  });
+  $('#wheel-title').textContent = wheel.name;
+  $('#wheel-back').setAttribute('data-go', 'custom');
+  $('#wheel-back').setAttribute('aria-label', '返回自製轉盤');
+  setHidden('wheel-filter-button', true);
+  $('#wheel-intro').textContent = '自製轉盤・' + wheel.name;
+  setHidden('wheel-result-actions', true);
+  renderWheel();
+  go('wheel');
+  spinWheel();
+}
 
 // 等共用分類檔載入後再建立轉盤，畫面和後端搜尋會使用同一份分類設定。
 CATEGORY_CONFIG_PROMISE.then(function (categories) {

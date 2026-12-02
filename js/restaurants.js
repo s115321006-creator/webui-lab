@@ -6,9 +6,13 @@ var visibleRestaurantResults = [];
 var restaurantUsedRadius = null;
 var restaurantSortMode = 'distance';
 var restaurantFavoritesOnly = false;
+var restaurantOpenOnly = false;
 var restaurantMap = null;
 var restaurantMapTiles = null;
 var alternateVegetarianSearch = null;
+var activeRestaurantDetailId = null;
+var communityReviewSubmissionInProgress = false;
+
 
 function setRestaurantSearchState(state, message) {
   // 只切換 HTML 元件的顯示狀態，外觀統一交給 CSS。
@@ -46,20 +50,31 @@ function isRestaurantFavorite(restaurant) {
 }
 
 function localRestaurantsForCategory(category, vegOnly) {
-  // 自訂餐廳只從本機狀態讀取，不會送到後端，也不因轉盤分類而遺失。
+  var restaurantIndices = [];
+
+  // 自訂餐廳只會併入與轉盤結果類型相符的搜尋結果。
   return S.custR.filter(function (restaurant) {
-    return !vegOnly || restaurant.vegetarian;
+    var restaurantTypes = Array.isArray(restaurant.types)
+      ? restaurant.types
+      : [restaurant.type];
+    var matchesCategory = restaurantTypes.indexOf(category) !== -1 &&
+      (!vegOnly || restaurant.vegetarian);
+    if (matchesCategory) {
+      restaurantIndices.push(S.custR.indexOf(restaurant));
+    }
+    return matchesCategory;
   }).map(function (restaurant, index) {
     return {
-      id: 'custom-' + index + '-' + restaurant.name,
+      id: 'custom-' + restaurantIndices[index] + '-' + restaurant.name,
       name: restaurant.name,
-      category: restaurant.type || category,
+      category: category,
       lat: null,
       lng: null,
       distance: null,
       isVeg: restaurant.vegetarian ? true : null,
       vegLevel: restaurant.vegetarian ? 'friendly' : 'unknown',
       address: restaurant.address,
+      tags: Array.isArray(restaurant.tags) ? restaurant.tags : [],
       rating: null,
       ratingCount: null,
       mapUrl: 'https://www.google.com/maps/search/?api=1&query=' +
@@ -76,6 +91,432 @@ function appendTextElement(parent, tagName, className, text) {
   return element;
 }
 
+function getRestaurantPersonal(restaurantId) {
+  var personal = S.personal[String(restaurantId)];
+  return personal && typeof personal === 'object' ? personal : {};
+}
+
+function getPersonalRestaurantSnapshot(restaurant) {
+  return {
+    id: String(restaurant.id),
+    name: restaurant.name,
+    type: restaurant.category || '',
+    address: restaurant.address || '',
+    mapUrl: restaurant.mapUrl ||
+      'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent([restaurant.name, restaurant.address].join(' '))
+  };
+}
+
+function getStructuredInfoItems(restaurant) {
+  var info = restaurant.structuredInfo || {};
+  var items = [
+    ['dineIn', '🍽️ 內用'],
+    ['takeout', '🥡 外帶'],
+    ['delivery', '🛵 外送'],
+    ['reservable', '📅 可訂位'],
+    ['goodForGroups', '👥 適合團體'],
+    ['goodForChildren', '👨‍👩‍👧‍👦 適合帶小孩'],
+    ['outdoorSeating', '🌳 戶外座位'],
+    ['servesBeer', '🍺 提供啤酒'],
+    ['servesWine', '🍷 提供葡萄酒'],
+    ['servesVegetarianFood', '🥬 素食選項'],
+    ['wheelchairAccessibleEntrance', '♿ 無障礙入口'],
+    ['parking', '🅿️ 停車']
+  ];
+  return items.filter(function (item) {
+    return info[item[0]] === true;
+  }).map(function (item) {
+    return item[1];
+  });
+}
+
+function safeHttpsUrl(value) {
+  return typeof value === 'string' && /^https:\/\/[^/]+/i.test(value)
+    ? value
+    : '';
+}
+
+function setGoogleAttribution(elementId, url, prefix) {
+  var element = $('#' + elementId);
+  var link;
+  element.textContent = '';
+  if (prefix) {
+    element.appendChild(document.createTextNode(prefix));
+  }
+  link = document.createElement('a');
+  link.href = safeHttpsUrl(url) || 'https://maps.google.com/';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = 'Google Maps';
+  element.appendChild(link);
+}
+
+function getRestaurantPlaceType(restaurant) {
+  var categoryTypes = {
+    '台式': '台式餐廳',
+    '日式': '日式餐廳',
+    '韓式': '韓式餐廳',
+    '義式': '義式餐廳',
+    '美式': '美式餐廳',
+    '泰式': '泰式餐廳',
+    '越式': '越式餐廳',
+    '港式': '港式餐廳',
+    '火鍋': '火鍋店',
+    '燒烤': '燒烤店',
+    '速食': '速食店',
+    '鹽酥雞': '鹽酥雞店',
+    '滷味': '滷味店',
+    '健康餐': '健康餐店',
+    '超商': '便利商店',
+    '蔬食料理': '蔬食餐廳',
+    '中式': '中式餐廳',
+    '咖哩': '咖哩餐廳',
+    '早午餐': '早午餐店'
+  };
+  return restaurant.primaryTypeDisplayName ||
+    categoryTypes[restaurant.category] ||
+    restaurant.category ||
+    '餐廳';
+}
+
+function getRestaurantIntroduction(restaurant) {
+  var structuredInfo = restaurant.structuredInfo || {};
+  var placeType = getRestaurantPlaceType(restaurant);
+  var services = [];
+  var sentences = [];
+  var location = restaurant.locality;
+
+  if (restaurant.editorialSummary) {
+    return {
+      text: restaurant.editorialSummary,
+      source: 'editorial'
+    };
+  }
+
+  if (location) {
+    sentences.push('位於' + location + '的' + placeType);
+  } else {
+    sentences.push(placeType);
+    if (restaurant.address) sentences.push('地址：' + restaurant.address);
+  }
+  if (structuredInfo.dineIn) services.push('內用');
+  if (structuredInfo.takeout) services.push('外帶');
+  if (structuredInfo.delivery) services.push('外送');
+  if (services.length) {
+    sentences.push('提供' + services.join('、'));
+  }
+  if (restaurant.businessStatus === 'CLOSED_TEMPORARILY') {
+    sentences.push('目前暫停營業');
+  } else if (restaurant.businessStatus === 'CLOSED_PERMANENTLY') {
+    sentences.push('已永久歇業');
+  } else if (typeof restaurant.isOpen === 'boolean') {
+    sentences.push(restaurant.isOpen ? '目前營業中' : '目前休息中');
+  }
+
+  return {
+    text: sentences.join('，') + '。',
+    source: 'template'
+  };
+}
+
+function renderGoogleReviews(restaurant) {
+  var list = $('#google-reviews-list');
+  var reviews = Array.isArray(restaurant.reviews) ? restaurant.reviews.slice(0, 5) : [];
+
+  list.textContent = '';
+  reviews.forEach(function (review) {
+    if (!review || typeof review !== 'object') return;
+    var item = document.createElement('li');
+    var heading = document.createElement('div');
+    var author;
+    var rating;
+    var time;
+    var text;
+    var authorUri = safeHttpsUrl(review.authorUri);
+
+    item.className = 'google-review';
+    heading.className = 'google-review-heading';
+    author = document.createElement(authorUri ? 'a' : 'span');
+    author.className = 'google-review-author';
+    author.textContent = review.authorName || '作者資料未提供';
+    if (authorUri) {
+      author.href = authorUri;
+      author.target = '_blank';
+      author.rel = 'noopener noreferrer';
+    }
+    heading.appendChild(author);
+
+    if (Number.isFinite(review.rating)) {
+      rating = document.createElement('span');
+      rating.className = 'google-review-rating';
+      rating.setAttribute('aria-label', review.rating + ' 顆星');
+      rating.textContent = '★'.repeat(Math.round(review.rating)) +
+        '☆'.repeat(5 - Math.round(review.rating));
+      heading.appendChild(rating);
+    }
+    if (review.relativeTime) {
+      time = document.createElement('span');
+      time.className = 'google-review-time';
+      time.textContent = review.relativeTime;
+      heading.appendChild(time);
+    }
+    item.appendChild(heading);
+
+    if (review.text) {
+      text = document.createElement('p');
+      text.className = 'google-review-text';
+      text.textContent = review.text;
+      item.appendChild(text);
+    }
+    list.appendChild(item);
+  });
+
+  setHidden('google-reviews-card', reviews.length === 0);
+}
+
+function renderCommunityReviews(reviews) {
+  var list = $('#community-reviews-list');
+  var state = $('#community-reviews-state');
+  var i;
+  var item;
+  var rating;
+  var text;
+  var heading;
+  var author;
+  var date;
+  var edited;
+
+  list.textContent = '';
+  if (!reviews.length) {
+    state.textContent = '目前還沒有公開評論。';
+    return;
+  }
+  state.textContent = '';
+
+  for (i = 0; i < reviews.length; i += 1) {
+    item = document.createElement('li');
+    item.className = 'restaurant-comment';
+    heading = document.createElement('div');
+    heading.className = 'community-review-heading';
+    rating = document.createElement('strong');
+    rating.textContent = Array(Number(reviews[i].rating) + 1).join('★');
+    rating.setAttribute('aria-label', Number(reviews[i].rating) + ' 顆星');
+    heading.appendChild(rating);
+    author = document.createElement('span');
+    author.className = 'community-review-author';
+    author.textContent = reviews[i].author || '匿名使用者';
+    heading.appendChild(author);
+    if (reviews[i].createdAt) {
+      date = document.createElement('time');
+      date.className = 'community-review-date';
+      date.dateTime = reviews[i].createdAt;
+      date.textContent = new Date(reviews[i].createdAt).toLocaleString('zh-TW');
+      heading.appendChild(date);
+    }
+    if (reviews[i].updatedAt) {
+      edited = document.createElement('span');
+      edited.className = 'community-review-edited';
+      edited.textContent = '已修改';
+      heading.appendChild(edited);
+    }
+    item.appendChild(heading);
+    text = document.createElement('p');
+    text.textContent = reviews[i].text;
+    item.appendChild(text);
+    list.appendChild(item);
+  }
+}
+
+function loadCommunityReviews(restaurant) {
+  var state = $('#community-reviews-state');
+  state.textContent = '正在載入公開評論…';
+  $('#community-reviews-list').textContent = '';
+  return fetchCommunityReviews(restaurant.id).then(function (reviews) {
+    if (String(activeRestaurantDetailId) === String(restaurant.id)) {
+      renderCommunityReviews(reviews);
+    }
+  }).catch(function (error) {
+    console.error('公開評論載入失敗：', error.message);
+    if (String(activeRestaurantDetailId) === String(restaurant.id)) {
+      state.textContent = '公開評論暫時無法載入，請稍後重試。';
+    }
+  });
+}
+
+function openRestaurantDetail(restaurantId) {
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(restaurantId);
+  })[0];
+  var stars;
+  var personal;
+  var ratingCount;
+  var structuredInfo;
+  var structuredItems;
+  var introduction;
+  var personalTags;
+  var ratingElement;
+  var ratingStars;
+  var ratingValue;
+  var personalTagsDisplay;
+
+  if (!restaurant) {
+    toast('找不到這間餐廳。');
+    return;
+  }
+
+  activeRestaurantDetailId = restaurant.id;
+  $('#restaurant-detail-title').textContent = restaurant.name;
+  $('#restaurant-detail-name').textContent = restaurant.name;
+  personal = getRestaurantPersonal(restaurant.id);
+
+  ratingCount = Number(restaurant.ratingCount) || 0;
+  ratingElement = $('#restaurant-detail-rating');
+  ratingElement.textContent = '';
+  if (Number.isFinite(restaurant.rating)) {
+    stars = Math.max(0, Math.min(5, Math.round(restaurant.rating)));
+    ratingStars = appendTextElement(
+      ratingElement,
+      'span',
+      'restaurant-detail-rating-stars',
+      '★'.repeat(stars) + '☆'.repeat(5 - stars)
+    );
+    ratingStars.setAttribute('aria-hidden', 'true');
+    ratingValue = appendTextElement(
+      ratingElement,
+      'strong',
+      'restaurant-detail-rating-value',
+      restaurant.rating.toFixed(1)
+    );
+    ratingValue.setAttribute('aria-label', 'Google 評分 ' + restaurant.rating.toFixed(1));
+    if (ratingCount > 0) {
+      appendTextElement(
+        ratingElement,
+        'span',
+        'restaurant-detail-rating-count',
+        ratingCount.toLocaleString('zh-TW') + ' 則評論'
+      );
+    }
+    ratingElement.setAttribute(
+      'aria-label',
+      'Google 評分 ' + restaurant.rating.toFixed(1) +
+        (ratingCount > 0 ? '，' + ratingCount + ' 則評論' : '')
+    );
+    if (restaurant.dataSource === 'google') {
+      setGoogleAttribution(
+        'restaurant-rating-attribution',
+        restaurant.googleMapsUri || restaurant.mapUrl,
+        '評分來源：'
+      );
+      setHidden('restaurant-rating-attribution', false);
+    } else {
+      setHidden('restaurant-rating-attribution', true);
+    }
+  } else {
+    ratingElement.textContent = '尚無 Google 評分資料';
+    ratingElement.removeAttribute('aria-label');
+    setHidden('restaurant-rating-attribution', true);
+  }
+
+  $('#restaurant-detail-meta').textContent =
+    (restaurant.category ? restaurant.category + '・' : '') +
+    (restaurant.address || '地圖資料未提供地址');
+
+  structuredInfo = $('#restaurant-structured-info');
+  structuredInfo.textContent = '';
+  structuredItems = getStructuredInfoItems(restaurant);
+  structuredItems.forEach(function (item) {
+    appendTextElement(structuredInfo, 'span', 'restaurant-structured-item', item);
+  });
+  setHidden('restaurant-structured-info', !structuredItems.length);
+  setHidden('restaurant-structured-title', !structuredItems.length);
+  if (structuredItems.length && restaurant.dataSource === 'google') {
+    setGoogleAttribution(
+      'restaurant-structured-attribution',
+      restaurant.googleMapsUri || restaurant.mapUrl,
+      '店家服務與設施來源：'
+    );
+    setHidden('restaurant-structured-attribution', false);
+  } else {
+    setHidden('restaurant-structured-attribution', true);
+  }
+
+  introduction = getRestaurantIntroduction(restaurant);
+  $('#restaurant-introduction').textContent = introduction.text;
+  if (restaurant.dataSource === 'google') {
+    setGoogleAttribution(
+      'restaurant-introduction-attribution',
+      restaurant.googleMapsUri || restaurant.mapUrl,
+      introduction.source === 'editorial' ? '店家簡介來源：' : '店家資料來源：'
+    );
+    setHidden('restaurant-introduction-attribution', false);
+  } else {
+    setHidden('restaurant-introduction-attribution', true);
+  }
+  renderGoogleReviews(restaurant);
+  if (restaurant.dataSource === 'google' &&
+      Array.isArray(restaurant.reviews) && restaurant.reviews.length) {
+    setGoogleAttribution(
+      'google-reviews-attribution',
+      restaurant.googleMapsUri || restaurant.mapUrl,
+      '評論與作者署名來源：'
+    );
+  }
+  setHidden(
+    'google-reviews-attribution',
+    restaurant.dataSource !== 'google' ||
+      !Array.isArray(restaurant.reviews) ||
+      restaurant.reviews.length === 0
+  );
+
+  var travel = $('#restaurant-detail-travel');
+  travel.textContent = '';
+  if (Number.isFinite(restaurant.distance)) {
+    appendTextElement(travel, 'span', '', '🚶 步行約 ' + Math.ceil(restaurant.distance / 67) + ' 分');
+    appendTextElement(travel, 'span', '', '🛵 機車約 ' + Math.ceil(restaurant.distance / 250) + ' 分');
+    appendTextElement(travel, 'span', '', '🚗 開車約 ' + Math.ceil(restaurant.distance / 500) + ' 分');
+  } else {
+    appendTextElement(travel, 'span', '', '距離資料未提供');
+  }
+
+  $('#restaurant-detail-map').href = restaurant.mapUrl ||
+    'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(restaurant.name);
+
+  var favoriteButton = $('#restaurant-detail-favorite');
+  favoriteButton.textContent = isRestaurantFavorite(restaurant)
+    ? '♥ 已在口袋名單'
+    : '♡ 加入口袋名單';
+  var blacklistButton = $('#restaurant-detail-blacklist');
+  blacklistButton.textContent = isRestaurantBlacklisted(restaurant) ? '⊘ 已加入黑名單' : '⊘ 加入黑名單';
+
+  $('#restaurant-personal-visited').checked = personal.visited === true;
+  $('#restaurant-personal-visited-date').value =
+    personal.visitedAt ? String(personal.visitedAt).slice(0, 10) : '';
+  $('#restaurant-personal-visited-date').disabled = personal.visited !== true;
+  $('#restaurant-personal-tags').value = Array.isArray(personal.tags)
+    ? personal.tags.join(', ')
+    : '';
+  syncPersonalTagChoices();
+  $('#restaurant-personal-must-order').value = '';
+  $('#restaurant-personal-note').value = typeof personal.note === 'string'
+    ? personal.note
+    : '';
+  personalTagsDisplay = $('#restaurant-personal-tags-display');
+  personalTagsDisplay.textContent = '';
+  personalTags = Array.isArray(personal.tags) ? personal.tags : [];
+  personalTags.forEach(function (tag) {
+    appendTextElement(
+      personalTagsDisplay,
+      'span',
+      'restaurant-personal-tag',
+      '#' + String(tag).replace(/^#/, '')
+    );
+  });
+
+  loadCommunityReviews(restaurant);
+  go('restaurant-detail');
+}
+
 function renderRestaurantCard(restaurant) {
   var item = document.createElement('li');
   var heading = document.createElement('div');
@@ -85,12 +526,13 @@ function renderRestaurantCard(restaurant) {
   var ratingValue;
   var details;
   var travelTimes;
-  var tags;
+  var structuredInfo;
   var actions;
   var favoriteButton;
   var blacklistButton;
   var mapLink;
   var ratingText;
+  var ratingCount;
   var distanceText;
   var distanceInMeters;
   var distance = restaurant.distance;
@@ -99,6 +541,10 @@ function renderRestaurantCard(restaurant) {
     (Number.isFinite(restaurant.rating) ? '' : ' has-no-rating');
   heading.className = 'restaurant-card-heading';
   name.textContent = restaurant.name;
+  name.setAttribute('data-restaurant-detail', restaurant.id);
+  name.setAttribute('role', 'button');
+  name.setAttribute('tabindex', '0');
+  name.className = 'restaurant-card-name';
   heading.appendChild(name);
 
   rating = document.createElement('div');
@@ -115,11 +561,14 @@ function renderRestaurantCard(restaurant) {
     );
     ratingStars.setAttribute('aria-hidden', 'true');
     ratingValue = document.createElement('span');
-    ratingValue.textContent = restaurant.rating.toFixed(1) + ' (' +
-      (Number(restaurant.ratingCount) || 0) + ')';
+    ratingCount = Number(restaurant.ratingCount) || 0;
+    ratingValue.textContent = restaurant.rating.toFixed(1) +
+      (ratingCount > 0
+        ? ' · ' + ratingCount.toLocaleString('zh-TW') + ' 則評論'
+        : '');
     rating.appendChild(ratingValue);
-    ratingText = '評分 ' + restaurant.rating.toFixed(1) + '，' +
-      (Number(restaurant.ratingCount) || 0) + ' 則評論';
+    ratingText = 'Google 評分 ' + restaurant.rating.toFixed(1) +
+      (ratingCount > 0 ? '，' + ratingCount + ' 則評論' : '');
     rating.setAttribute('aria-label', ratingText);
   } else {
     rating.textContent = '尚無評分';
@@ -137,7 +586,16 @@ function renderRestaurantCard(restaurant) {
   details.className = 'restaurant-meta';
   details.textContent = [restaurant.category, distanceText]
     .filter(Boolean).join('・');
-  appendTextElement(details, 'span', 'restaurant-status', '營業狀態未提供');
+  if (typeof restaurant.isOpen === 'boolean') {
+    appendTextElement(
+      details,
+      'span',
+      'restaurant-status ' + (restaurant.isOpen ? 'is-open' : 'is-closed'),
+      restaurant.isOpen ? '目前營業中' : '目前休息中'
+    );
+  } else if (restaurant.businessStatus === 'CLOSED_TEMPORARILY') {
+    appendTextElement(details, 'span', 'restaurant-status is-closed', '暫停營業');
+  }
 
   item.appendChild(heading);
   item.appendChild(details);
@@ -157,18 +615,14 @@ function renderRestaurantCard(restaurant) {
   }
   item.appendChild(travelTimes);
 
-  tags = document.createElement('div');
-  tags.className = 'restaurant-tags';
-  appendTextElement(tags, 'span', 'restaurant-tag', restaurant.category || '附近餐廳');
-  if (restaurant.vegLevel === 'specialty') {
-    appendTextElement(tags, 'span', 'restaurant-tag', '素食專門店');
-  } else if (restaurant.vegLevel === 'friendly') {
-    appendTextElement(tags, 'span', 'restaurant-tag', '有素食選項');
-  } else {
-    appendTextElement(tags, 'span', 'restaurant-tag',
-      '素食資訊未確認，建議先電話確認');
+  structuredInfo = document.createElement('div');
+  structuredInfo.className = 'restaurant-card-structured-info';
+  getStructuredInfoItems(restaurant).slice(0, 4).forEach(function (label) {
+    appendTextElement(structuredInfo, 'span', '', label);
+  });
+  if (structuredInfo.children.length) {
+    item.appendChild(structuredInfo);
   }
-  item.appendChild(tags);
 
   actions = document.createElement('div');
   actions.className = 'restaurant-card-actions';
@@ -189,7 +643,8 @@ function renderRestaurantCard(restaurant) {
   favoriteButton.setAttribute('data-restaurant-id', restaurant.id);
   favoriteButton.setAttribute('aria-pressed', String(isRestaurantFavorite(restaurant)));
   favoriteButton.setAttribute('aria-label',
-    (isRestaurantFavorite(restaurant) ? '取消收藏 ' : '收藏 ') + restaurant.name);
+    (isRestaurantFavorite(restaurant) ? '從口袋名單移除 ' : '加入口袋名單 ') +
+      restaurant.name);
 
   blacklistButton = document.createElement('button');
   blacklistButton.className = 'restaurant-icon-button';
@@ -239,10 +694,20 @@ function renderRestaurantResults() {
   var list = $('#restaurant-list');
   var restaurants = restaurantResults.slice();
   var mapButton = $('#restaurant-map-open');
+  var openFilter = $('#restaurant-filter-open');
+  var hasOpenStatus = restaurantResults.some(function (restaurant) {
+    return typeof restaurant.isOpen === 'boolean';
+  });
   var i;
 
+  if (!hasOpenStatus) {
+    restaurantOpenOnly = false;
+  }
+  openFilter.disabled = !hasOpenStatus;
+  setHidden('restaurant-filter-open', !hasOpenStatus);
   restaurants = restaurants.filter(function (restaurant) {
-    return !isRestaurantBlacklisted(restaurant);
+    return !isRestaurantBlacklisted(restaurant) &&
+      (!restaurantOpenOnly || restaurant.isOpen === true);
   });
   if (restaurantFavoritesOnly) {
     restaurants = restaurants.filter(isRestaurantFavorite);
@@ -287,18 +752,27 @@ function renderRestaurantResults() {
   $('#restaurant-filter-favorites').classList.toggle('is-selected', restaurantFavoritesOnly);
   $('#restaurant-filter-favorites').setAttribute('aria-pressed',
     String(restaurantFavoritesOnly));
+  openFilter.classList.toggle('is-selected', restaurantOpenOnly);
+  openFilter.setAttribute('aria-pressed', String(restaurantOpenOnly));
   $('#restaurant-search-summary').textContent = '找到 ' + restaurants.length +
     ' 家・' + (restaurantLocationLabel() || '附近') +
     '・範圍 ' + ((restaurantUsedRadius || F.rng) >= 1000
       ? ((restaurantUsedRadius || F.rng) / 1000) + ' 公里'
       : (restaurantUsedRadius || F.rng) + ' 公尺');
   setHidden('restaurant-filter-empty',
-    !(restaurantFavoritesOnly && !restaurants.length));
+    !((restaurantFavoritesOnly || restaurantOpenOnly) && !restaurants.length));
+  if (!restaurants.length && restaurantFavoritesOnly && restaurantOpenOnly) {
+    $('#restaurant-filter-empty').textContent = '目前沒有同時符合口袋名單與營業中條件的餐廳。';
+  } else if (!restaurants.length && restaurantFavoritesOnly) {
+    $('#restaurant-filter-empty').textContent = '目前結果沒有口袋名單中的餐廳。';
+  } else if (!restaurants.length && restaurantOpenOnly) {
+    $('#restaurant-filter-empty').textContent = '目前結果沒有營業中的餐廳。';
+  }
   if (restaurants.length) {
     setHidden('restaurant-veg-fallback', true);
   }
   setHidden('restaurant-empty',
-    restaurantFavoritesOnly || restaurants.length > 0);
+    restaurantFavoritesOnly || restaurantOpenOnly || restaurants.length > 0);
   setHidden('restaurant-list', !restaurants.length);
   setHidden('restaurant-loading', true);
   setHidden('restaurant-error', true);
@@ -350,6 +824,7 @@ function runRestaurantSearch() {
   setHidden('restaurant-radius-notice', true);
   restaurantSortMode = 'distance';
   restaurantFavoritesOnly = false;
+  restaurantOpenOnly = false;
   restaurantUsedRadius = null;
   $('#restaurants-title').textContent = '附近餐廳・' + category.label;
   go('restaurants');
@@ -443,6 +918,11 @@ $('#restaurant-filter-favorites').addEventListener('click', function () {
   renderRestaurantResults();
 });
 
+$('#restaurant-filter-open').addEventListener('click', function () {
+  restaurantOpenOnly = !restaurantOpenOnly;
+  renderRestaurantResults();
+});
+
 $('#restaurant-list').addEventListener('click', function (event) {
   var button = event.target;
   var action;
@@ -450,6 +930,11 @@ $('#restaurant-list').addEventListener('click', function (event) {
   var restaurant;
   var entry;
   var existingIndex;
+
+  if (event.target.hasAttribute('data-restaurant-detail')) {
+    openRestaurantDetail(event.target.getAttribute('data-restaurant-detail'));
+    return;
+  }
 
   while (button && button !== this && !button.hasAttribute('data-restaurant-action')) {
     button = button.parentNode;
@@ -479,7 +964,7 @@ $('#restaurant-list').addEventListener('click', function (event) {
       } else {
         S.fav.splice(S.fav.indexOf(restaurant.name), 1);
       }
-      toast('已從我的最愛移除。');
+      toast('已從口袋名單移除。');
     } else {
       entry = {
         id: restaurant.id,
@@ -489,7 +974,7 @@ $('#restaurant-list').addEventListener('click', function (event) {
         mapUrl: restaurant.mapUrl
       };
       S.fav.push(entry);
-      toast('已加入我的最愛。');
+      toast('已加入口袋名單。');
     }
     save();
     renderSavedList('fav');
@@ -510,6 +995,238 @@ $('#restaurant-list').addEventListener('click', function (event) {
   }
 
   renderRestaurantResults();
+});
+
+$('#restaurant-list').addEventListener('keydown', function (event) {
+  if ((event.key === 'Enter' || event.key === ' ') &&
+      event.target.hasAttribute('data-restaurant-detail')) {
+    event.preventDefault();
+    openRestaurantDetail(event.target.getAttribute('data-restaurant-detail'));
+  }
+});
+
+$('#restaurant-comment-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(activeRestaurantDetailId);
+  })[0];
+  var text = $('#restaurant-comment-text').value.trim();
+  var rating = Number($('#restaurant-comment-rating').value);
+  var submitButton = $('#restaurant-comment-form button[type="submit"]');
+
+  if (!restaurant) {
+    toast('請先選擇餐廳。');
+    return;
+  }
+  if (!text) {
+    toast('請輸入評論內容。');
+    return;
+  }
+  if (communityReviewSubmissionInProgress) {
+    return;
+  }
+
+  communityReviewSubmissionInProgress = true;
+  submitButton.disabled = true;
+  submitCommunityReview({
+    placeId: String(restaurant.id),
+    restaurantName: restaurant.name,
+    rating: rating,
+    text: text
+  }).then(function () {
+    $('#restaurant-comment-text').value = '';
+    toast('評論已公開，其他使用者都能看到。');
+    return loadCommunityReviews(restaurant);
+  }).catch(function (error) {
+    console.error('公開評論送出失敗：', error.message);
+    toast(error.message || '評論送出失敗，請稍後重試。');
+  }).then(function () {
+    communityReviewSubmissionInProgress = false;
+    submitButton.disabled = false;
+  });
+});
+
+function getLocalDateInputValue() {
+  var now = new Date();
+  var month = String(now.getMonth() + 1).padStart(2, '0');
+  var day = String(now.getDate()).padStart(2, '0');
+  return now.getFullYear() + '-' + month + '-' + day;
+}
+
+function parsePersonalTags(value) {
+  var uniqueTags = [];
+  String(value || '').split(/[,，;；]+/).forEach(function (tag) {
+    var normalizedTag = tag.trim().replace(/^#+/, '');
+    if (normalizedTag && uniqueTags.indexOf(normalizedTag) === -1) {
+      uniqueTags.push(normalizedTag);
+    }
+  });
+  return uniqueTags;
+}
+
+function syncPersonalTagChoices() {
+  var tags = parsePersonalTags($('#restaurant-personal-tags').value);
+  document.querySelectorAll('#restaurant-personal-tag-choices [data-personal-tag]')
+    .forEach(function (button) {
+      button.setAttribute(
+        'aria-pressed',
+        tags.indexOf(button.getAttribute('data-personal-tag')) !== -1
+      );
+    });
+}
+
+function updatePersonalTags(tags) {
+  var uniqueTags = [];
+  tags.forEach(function (tag) {
+    var normalizedTag = String(tag || '').trim().replace(/^#+/, '');
+    if (normalizedTag && uniqueTags.indexOf(normalizedTag) === -1) {
+      uniqueTags.push(normalizedTag);
+    }
+  });
+  $('#restaurant-personal-tags').value = uniqueTags.join(', ');
+  syncPersonalTagChoices();
+}
+
+$('#restaurant-personal-tags').addEventListener('input', syncPersonalTagChoices);
+
+$('#restaurant-personal-tag-choices').addEventListener('click', function (event) {
+  var button = event.target.closest('[data-personal-tag]');
+  var tags;
+  var selectedTag;
+  if (!button) return;
+
+  tags = parsePersonalTags($('#restaurant-personal-tags').value);
+  selectedTag = button.getAttribute('data-personal-tag');
+  if (tags.indexOf(selectedTag) === -1) {
+    tags.push(selectedTag);
+  } else {
+    tags = tags.filter(function (tag) { return tag !== selectedTag; });
+  }
+  updatePersonalTags(tags);
+});
+
+$('#restaurant-personal-must-order-add').addEventListener('click', function () {
+  var dishName = $('#restaurant-personal-must-order').value.trim();
+  var tag;
+  var tags;
+  if (!dishName) {
+    toast('請先輸入必點餐點名稱。');
+    $('#restaurant-personal-must-order').focus();
+    return;
+  }
+  if (/[,，;；]/.test(dishName)) {
+    toast('餐點名稱請輸入單一品項，不要使用逗號或分號。');
+    $('#restaurant-personal-must-order').focus();
+    return;
+  }
+
+  tag = '必點(' + dishName + ')';
+  tags = parsePersonalTags($('#restaurant-personal-tags').value);
+  if (tags.indexOf(tag) === -1) tags.push(tag);
+  updatePersonalTags(tags);
+  $('#restaurant-personal-must-order').value = '';
+});
+
+$('#restaurant-personal-visited').addEventListener('change', function () {
+  var dateInput = $('#restaurant-personal-visited-date');
+  dateInput.disabled = !this.checked;
+  if (this.checked && !dateInput.value) {
+    dateInput.value = getLocalDateInputValue();
+  }
+});
+
+$('#restaurant-personal-form').addEventListener('submit', function (event) {
+  event.preventDefault();
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(activeRestaurantDetailId);
+  })[0];
+  var visited = $('#restaurant-personal-visited').checked;
+  var visitedDate = $('#restaurant-personal-visited-date').value;
+  var uniqueTags = parsePersonalTags($('#restaurant-personal-tags').value);
+  var note = $('#restaurant-personal-note').value.trim();
+  var personal;
+
+  if (!restaurant) {
+    toast('請先選擇餐廳。');
+    return;
+  }
+  if (uniqueTags.length > 20) {
+    toast('私人標籤最多可輸入 20 個。');
+    return;
+  }
+  if (visited && !visitedDate) {
+    visitedDate = getLocalDateInputValue();
+  }
+
+  personal = {
+    visited: visited,
+    visitedAt: visited ? visitedDate : '',
+    tags: uniqueTags,
+    note: note,
+    restaurant: getPersonalRestaurantSnapshot(restaurant)
+  };
+  if (!personal.visited && !personal.tags.length && !personal.note) {
+    delete S.personal[String(restaurant.id)];
+  } else {
+    S.personal[String(restaurant.id)] = personal;
+  }
+  if (!save()) return;
+  renderPersonalRestaurants();
+
+  var tagsDisplay = $('#restaurant-personal-tags-display');
+  tagsDisplay.textContent = '';
+  uniqueTags.forEach(function (tag) {
+    appendTextElement(tagsDisplay, 'span', 'restaurant-personal-tag', '#' + tag);
+  });
+  toast('私人紀錄已儲存。');
+});
+
+$('#restaurant-detail-favorite').addEventListener('click', function () {
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(activeRestaurantDetailId);
+  })[0];
+  if (!restaurant) return;
+
+  if (isRestaurantFavorite(restaurant)) {
+    var favoriteIndex = S.fav.findIndex(function (entry) {
+      return entry && typeof entry === 'object' &&
+        (entry.id === restaurant.id || getListEntryName(entry) === restaurant.name);
+    });
+    if (favoriteIndex >= 0) S.fav.splice(favoriteIndex, 1);
+    else S.fav.splice(S.fav.indexOf(restaurant.name), 1);
+    toast('已從口袋名單移除。');
+  } else {
+    S.fav.push({
+      id: restaurant.id,
+      name: restaurant.name,
+      type: restaurant.category,
+      address: restaurant.address,
+      mapUrl: restaurant.mapUrl
+    });
+    toast('已加入口袋名單。');
+  }
+  save();
+  renderSavedList('fav');
+  openRestaurantDetail(restaurant.id);
+});
+
+$('#restaurant-detail-blacklist').addEventListener('click', function () {
+  var restaurant = restaurantResults.filter(function (item) {
+    return String(item.id) === String(activeRestaurantDetailId);
+  })[0];
+  if (!restaurant) return;
+
+  S.bl.push({
+    id: restaurant.id,
+    name: restaurant.name,
+    type: restaurant.category,
+    address: restaurant.address,
+    mapUrl: restaurant.mapUrl
+  });
+  save();
+  renderSavedList('bl');
+  toast('已加入黑名單。');
+  openRestaurantDetail(restaurant.id);
 });
 
 function closeRestaurantMap() {

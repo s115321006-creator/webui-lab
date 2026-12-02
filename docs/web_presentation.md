@@ -8,7 +8,9 @@
 - 以轉盤隨機抽出料理類型，可重新抽選。
 - 搜尋附近餐廳，檢視評分、距離、素食資訊，並可排序、篩選收藏或開啟地圖。
 - 將餐廳加入最愛或黑名單；黑名單餐廳不會出現在推薦結果。
-- 建立自訂轉盤類型和自訂餐廳。
+- 建立多個自訂轉盤，或使用內建模板；自訂選項可加上 emoji。
+- 以 Google 搜尋帶入餐廳名稱、地址、電話、評分及素食資訊，再選類型加入餐廳清單。
+- 將自訂餐廳加入轉盤；記錄今天吃過的餐廳後，轉盤會暫時略過今天及昨天吃過的餐廳。
 - 以瀏覽器 `localStorage` 保存最愛、黑名單及自訂資料。
 
 ## 2. 檔案與主要職責
@@ -25,8 +27,8 @@
 | `js/api.js` | 呼叫餐廳搜尋 API，並在無結果時逐步擴大搜尋半徑。 |
 | `js/restaurants.js` | 顯示餐廳結果、排序、最愛／黑名單操作、餐廳地圖。 |
 | `js/lists.js` | 顯示最愛與黑名單，移除清單項目並更新首頁數量。 |
-| `js/custom.js` | 新增、顯示及刪除自訂類型與自訂餐廳。 |
-| `server.py` | FastAPI 靜態檔案服務及 `/api/restaurants` 搜尋 API。 |
+| `js/custom.js` | 管理自訂轉盤、自訂餐廳及 Google 搜尋結果。 |
+| `server.py` | FastAPI 靜態檔案服務、`/api/restaurants` 搜尋 API 及 `/api/places/search` Google 店家搜尋 API。 |
 | `site/data/categories.json` | 共用料理分類與分類搜尋條件。 |
 
 ## 3. 頁面載入流程
@@ -41,7 +43,7 @@
 
 3. `data.js` 載入料理分類資料；`core.js` 從 `localStorage` 還原使用者清單。
 4. `location.js` 建立縣市選單；`filter.js` 註冊篩選事件。
-5. `wheel.js` 依料理分類資料建立轉盤；其他功能檔案則註冊搜尋、清單與自訂表單事件。
+5. `wheel.js` 依料理分類資料建立一般轉盤；`custom.js` 載入自訂資料，並使用共用分類資料建立餐廳類型選單。
 6. 餐廳搜尋不會在載入時自動執行；使用者按下「喜歡，找餐廳」後才發出搜尋請求。
 
 ## 4. 主要互動流程
@@ -136,25 +138,25 @@
 
 [Interaction]
 
-- **Event:** 點擊餐廳卡片上的最愛或黑名單操作，或點擊導航連結。
-- **Listener:** `#restaurant-list.click` 事件委派，依按鈕的 `data-restaurant-action` 判斷操作；導航使用卡片上的連結。
-- **Function:** 事件處理器更新 `S.fav` 或 `S.bl`，呼叫 `save()`、`renderSavedList()` 和 `renderRestaurantResults()`。
-- **DOM target:** `#restaurant-list`、最愛／黑名單清單、首頁清單數量及 toast。
-- **DOM change:** 更新收藏／黑名單資料並重繪卡片；加入黑名單的餐廳會從目前結果消失。
-- **UI result:** 顯示已收藏、已移除或已加入黑名單的提示；導航連結開啟 Google Maps。
+- **Event:** 點擊餐廳卡片上的最愛或黑名單操作，或點擊該卡片的「導航」。
+- **Listener:** `#restaurant-list.click` 事件委派以按鈕的 `data-restaurant-action` 處理最愛／黑名單；「導航」則使用卡片上的原生連結。
+- **Function:** 最愛／黑名單事件處理器更新 `S.fav` 或 `S.bl`，呼叫 `save()`、`renderSavedList()` 和 `renderRestaurantResults()`；導航連結直接使用餐廳的 `mapUrl`。
+- **DOM target:** `#restaurant-list` 及卡片上的操作按鈕、導航連結；清單異動也會更新最愛／黑名單清單與首頁數量。
+- **DOM change:** 更新收藏／黑名單資料並重繪卡片；加入黑名單的餐廳會從目前結果消失。點擊「導航」不改變目前頁面的 DOM。
+- **UI result:** 顯示已收藏、已移除或已加入黑名單的提示；點擊單一餐廳卡片的「導航」後，在新分頁開啟以該餐廳名稱及地址搜尋的 Google Maps 頁面。
 - **Possible side effect:** 清單異動寫入瀏覽器 `localStorage`；導航會在新分頁開啟外部 Google Maps 網址。
 
 ### 4.9 餐廳結果地圖
 
 [Interaction]
 
-- **Event:** 點擊「查看地圖」、關閉按鈕、地圖對話框遮罩，或在地圖開啟時按 Escape。
-- **Listener:** `#restaurant-map-open.click`、`#restaurant-map-close.click`、對話框 click 及 `document.keydown`。
-- **Function:** `openRestaurantMap()` 建立或更新 Leaflet 地圖；`closeRestaurantMap()` 關閉地圖並將焦點送回開啟按鈕。
-- **DOM target:** `#restaurant-map-dialog`、`#restaurant-map-canvas`、`#restaurant-map-close`、`#restaurant-map-open`。
-- **DOM change:** 顯示／隱藏地圖對話框，在地圖上建立餐廳標記、資訊 popup 和導航連結。
-- **UI result:** 可在地圖查看有座標的搜尋結果，並從標記開啟導航。
-- **Possible side effect:** 載入 OpenStreetMap 地圖圖磚；沒有座標餐廳時不開啟地圖並顯示提示。
+- **Event:** 在餐廳結果頁底部點擊「查看地圖」，再點選地圖上的餐廳大頭針及 popup 中的「開啟導航」；也可點擊關閉按鈕、地圖對話框遮罩，或在地圖開啟時按 Escape。
+- **Listener:** `#restaurant-map-open.click` 呼叫 `openRestaurantMap()`；地圖關閉由 `#restaurant-map-close.click`、對話框 click 及 `document.keydown` 處理。標記 popup 內的「開啟導航」是原生連結。
+- **Function:** `openRestaurantMap()` 從目前可見結果篩出有經緯度的餐廳，建立或更新 Leaflet 地圖和標記；每個標記 popup 顯示餐廳名稱及使用其 `mapUrl` 的導航連結。`closeRestaurantMap()` 關閉地圖並將焦點送回開啟按鈕。
+- **DOM target:** `#restaurant-map-open`、`#restaurant-map-dialog`、`#restaurant-map-canvas`、`#restaurant-map-close` 及各標記 popup。
+- **DOM change:** 顯示地圖對話框，在地圖上建立目前可見且有座標的餐廳標記、資訊 popup 和導航連結；關閉時隱藏對話框。
+- **UI result:** 使用者由底部「查看地圖」查看餐廳位置，點選某個大頭針後再點「開啟導航」，即可在新分頁開啟該餐廳的 Google Maps 頁面。地圖上的標記數量可能少於結果卡片數量，因為沒有座標的餐廳不會顯示。
+- **Possible side effect:** 載入 OpenStreetMap 地圖圖磚；目前可見結果沒有座標時不開啟地圖並顯示提示；開啟導航會離開本站到新分頁。
 
 ### 4.10 最愛與黑名單清單
 
@@ -172,13 +174,13 @@
 
 [Interaction]
 
-- **Event:** 送出自訂類型表單或餐廳表單；點擊類型／餐廳的刪除按鈕。
-- **Listener:** `custom.js` 的 `document.submit` 與 `document.click` 委派事件。
-- **Function:** 新增類型呼叫 `addCustomCategory()`；表單事件驗證後更新 `S.cust` 或 `S.custR`，並呼叫對應 render 函式。
-- **DOM target:** `#category-form`、`#restaurant-form`、類型清單、餐廳清單及餐廳類型下拉選單。
-- **DOM change:** 新增或刪除項目，更新清單、空狀態、類型選單及餐廳表單按鈕狀態。
-- **UI result:** 顯示新增／刪除成功提示；空白或重複類型、未填完整餐廳欄位會顯示驗證提示。
-- **Possible side effect:** 成功新增／刪除時呼叫 `save()` 寫入 `localStorage`；仍有自訂餐廳的類型不能刪除；自訂餐廳會合併到搜尋結果，但沒有座標，因此不會出現在地圖上。
+- **Event:** 建立轉盤、套用模板、增刪轉盤選項；搜尋 Google 店家、直接加入或帶入餐廳表單；記錄今天吃過或將餐廳加入目前轉盤。
+- **Listener:** `custom.js` 的表單送出、`document.click`／`document.change` 委派事件及 Google 搜尋表單事件。
+- **Function:** 建立轉盤時呼叫 `addCustomWheel()`；餐廳類型由 `CATEGORY_CONFIG_PROMISE` 提供，可勾選多個既有類型，或勾選「其他（自行輸入）」輸入自訂類型。Google 結果可直接新增餐廳或帶入表單，之後由表單驗證並更新 `S.custR`。
+- **DOM target:** `#custom-wheel-form`、`#custom-wheel-option-form`、`#custom-wheel-select`、`#restaurant-form`、`#restaurant-type-options`、`#google-restaurant-search` 及餐廳清單。
+- **DOM change:** 更新自訂轉盤與餐廳清單、選項及空狀態；可切換是否顯示 emoji。餐廳儲存多個類型，搜尋結果依轉盤抽出的類型比對。Google 搜尋結果提供「直接加入」及「帶入表單」操作。
+- **UI result:** 餐廳可顯示類型、地址、電話、Google 評分、素食資訊及自訂標籤；餐廳可記錄今天吃過，或加入所選自製轉盤。
+- **Possible side effect:** 自訂轉盤、餐廳及食用日期異動寫入 `localStorage`。轉盤只會略過已連結餐廳中今天或昨天吃過的項目；一般文字選項不受影響。Google 搜尋透過本站 API 呼叫 Google Places，不會在前端暴露 API Key。
 
 距離是依經緯度計算的地表直線距離，不代表實際道路距離。交通時間為前端估算值，不是路線服務提供的時間。
 
@@ -190,8 +192,10 @@
 |---|---|
 | `S.fav` | 最愛餐廳。 |
 | `S.bl` | 黑名單餐廳。 |
-| `S.cust` | 自訂料理類型。 |
+| `S.cust` | 舊版自訂類型資料，現行介面不再使用。 |
 | `S.custR` | 自訂餐廳。 |
+| `S.customWheels` | 自製轉盤及其選項。 |
+| `S.selectedCustomWheelId` | 目前選取的自製轉盤 ID。 |
 
 資料異動時，功能會呼叫 `save()`，再由 `saveLocalState()` 將 `S` 序列化為 JSON 並寫入：
 
@@ -206,6 +210,7 @@ localStorage.setItem('foodDemo4', JSON.stringify(S));
 | Method | Endpoint | 用途 |
 |---|---|---|
 | `GET` | `/api/restaurants` | 驗證搜尋參數、限流、查快取並搜尋附近餐廳。 |
+| `GET` | `/api/places/search` | 透過後端搜尋 Google 店家，回傳表單所需的店名、地址、電話、評分及素食資訊。 |
 
 搜尋參數包含料理分類、緯度、經度、搜尋半徑、是否素食及素食搜尋方式。條件錯誤會回傳 `400`，超過頻率限制會回傳 `429`，第三方服務錯誤或設定問題會回傳相應的錯誤狀態。
 

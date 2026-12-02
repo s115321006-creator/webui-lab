@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#edf3e9">
   <title>今天吃什麼？</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <main class="app">
@@ -17,18 +17,37 @@
       </header>
 
       <p class="storage-note">
-        最愛、黑名單與自製轉盤資料儲存在目前瀏覽器；清除瀏覽資料後可能會遺失。
+        我的店家私人紀錄、口袋名單、黑名單與自製轉盤資料儲存在目前瀏覽器；清除瀏覽資料後可能會遺失。
       </p>
 
       <nav class="home-actions" aria-label="主要功能">
         <button class="button button-primary" type="button" data-go="filter">轉盤</button>
-        <button class="button button-outline" type="button" data-go="favorites">
-          我的最愛 <span class="home-count" id="favorites-count"></span>
-        </button>
-        <button class="button button-outline" type="button" data-go="blacklist">
-          黑名單 <span class="home-count" id="blacklist-count"></span>
-        </button>
-        <button class="button button-outline" type="button" data-go="custom">自製轉盤</button>
+        <div class="home-action-grid">
+          <button class="home-action-card" type="button" data-go="favorites">
+            <span class="home-action-icon" aria-hidden="true">♡</span>
+            <span>口袋名單</span>
+            <strong class="home-count" id="favorites-count"></strong>
+          </button>
+          <button class="home-action-card" type="button" data-go="my-restaurants">
+            <span class="home-action-icon" aria-hidden="true">店</span>
+            <span>我的店家</span>
+            <strong class="home-count" id="personal-restaurants-count"></strong>
+          </button>
+          <button class="home-action-card" type="button" data-go="my-reviews">
+            <span class="home-action-icon" aria-hidden="true">★</span>
+            <span>我的評論</span>
+            <strong class="home-count" id="my-reviews-count"></strong>
+          </button>
+          <button class="home-action-card" type="button" data-go="blacklist">
+            <span class="home-action-icon" aria-hidden="true">⊘</span>
+            <span>黑名單</span>
+            <strong class="home-count" id="blacklist-count"></strong>
+          </button>
+          <button class="home-action-card" type="button" data-go="custom">
+            <span class="home-action-icon" aria-hidden="true">◎</span>
+            <span>自製轉盤</span>
+          </button>
+        </div>
       </nav>
 
       <p class="demo-note">餐廳資料會透過後端向地圖服務查詢。</p>
@@ -135,15 +154,16 @@
 
     <section class="scr wheel-screen" id="wheel" aria-labelledby="wheel-title">
       <header class="screen-heading">
-        <button class="back-button" type="button" data-go="filter" aria-label="返回篩選">←</button>
+        <button class="back-button" id="wheel-back" type="button" data-go="filter" aria-label="返回篩選">←</button>
         <h1 id="wheel-title">轉盤</h1>
       </header>
-      <p class="page-intro wheel-intro">轉盤停下來時，指針指到的就是今天的選擇！</p>
+      <p class="page-intro wheel-intro" id="wheel-intro">轉盤停下來時，指針指到的就是今天的選擇！</p>
 
       <div class="wheel-wrap">
         <span class="wheel-pointer" aria-hidden="true"></span>
         <svg class="wheel-graphic" id="wheel-graphic" viewBox="0 0 360 360"
           role="img" aria-label="尚未開始的餐點轉盤"></svg>
+        <img class="wheel-character" src="images/wheel-person.png" alt="">
       </div>
 
       <p class="wheel-result" id="wheel-result" aria-live="polite">準備好了嗎？</p>
@@ -155,7 +175,7 @@
           喜歡，找餐廳
         </button>
       </div>
-      <button class="button button-outline wheel-filter-button" type="button" data-go="filter">
+      <button class="button button-outline wheel-filter-button" id="wheel-filter-button" type="button" data-go="filter">
         修改篩選條件
       </button>
       <p class="wheel-custom-link">
@@ -182,11 +202,9 @@
         <button class="restaurant-chip" id="restaurant-sort-rating"
           type="button" aria-pressed="false">評分最高</button>
         <button class="restaurant-chip" id="restaurant-filter-open"
-          type="button" aria-pressed="false" disabled
-          title="目前的餐廳資料沒有即時營業狀態"
-          aria-label="營業中，資料未提供即時營業狀態">營業中</button>
+          type="button" aria-pressed="false">目前營業中</button>
         <button class="restaurant-chip" id="restaurant-filter-favorites"
-          type="button" aria-pressed="false">♥ 已收藏</button>
+          type="button" aria-pressed="false">♥ 口袋名單</button>
       </nav>
       <section class="restaurant-loading hidden" id="restaurant-loading"
         aria-label="正在載入餐廳" aria-live="polite">
@@ -223,7 +241,7 @@
         </button>
       </section>
       <p class="empty-state hidden" id="restaurant-filter-empty" role="status">
-        目前結果沒有已收藏的餐廳。
+        目前結果沒有口袋名單中的餐廳。
       </p>
       <ul class="entry-list hidden" id="restaurant-list" aria-live="polite"></ul>
       <button class="restaurant-map-button" id="restaurant-map-open" type="button">
@@ -247,16 +265,180 @@
       </section>
     </section>
 
+    <section class="scr restaurant-detail-screen" id="restaurant-detail"
+      aria-labelledby="restaurant-detail-title">
+      <header class="restaurant-detail-heading">
+        <button class="back-button" type="button" data-go="restaurants" aria-label="返回餐廳列表">←</button>
+        <h1 id="restaurant-detail-title">餐廳詳情</h1>
+      </header>
+
+      <section class="restaurant-detail-card" aria-labelledby="restaurant-detail-name">
+        <h2 id="restaurant-detail-name"></h2>
+        <div class="restaurant-detail-rating" id="restaurant-detail-rating"></div>
+        <p class="restaurant-data-attribution" id="restaurant-rating-attribution"></p>
+        <p class="restaurant-detail-meta" id="restaurant-detail-meta"></p>
+        <h3 class="restaurant-detail-example-title" id="restaurant-structured-title">
+          店家服務與設施
+        </h3>
+        <div class="restaurant-structured-info" id="restaurant-structured-info"></div>
+        <p class="restaurant-data-attribution" id="restaurant-structured-attribution"></p>
+      </section>
+
+      <section class="restaurant-detail-card" id="restaurant-introduction-card"
+        aria-labelledby="restaurant-introduction-title">
+        <h2 id="restaurant-introduction-title">店家簡介</h2>
+        <p class="restaurant-introduction" id="restaurant-introduction"></p>
+        <p class="restaurant-data-attribution" id="restaurant-introduction-attribution"></p>
+      </section>
+
+      <section class="restaurant-detail-card" id="google-reviews-card"
+        aria-labelledby="google-reviews-title">
+        <h2 id="google-reviews-title">Google 評論（最多 5 則）</h2>
+        <ul class="google-reviews-list" id="google-reviews-list"></ul>
+        <p class="restaurant-data-attribution" id="google-reviews-attribution"></p>
+      </section>
+
+      <section class="restaurant-detail-card" aria-labelledby="restaurant-travel-title">
+        <h2 id="restaurant-travel-title">距離與時間</h2>
+        <div class="restaurant-detail-travel" id="restaurant-detail-travel"></div>
+      </section>
+
+      <section class="restaurant-detail-card restaurant-detail-actions-card"
+        aria-label="餐廳操作">
+        <a class="button button-primary restaurant-detail-map" id="restaurant-detail-map"
+          target="_blank" rel="noopener noreferrer">開 Google Map</a>
+        <button class="button button-outline restaurant-detail-favorite" id="restaurant-detail-favorite"
+          type="button">♡ 加入口袋名單</button>
+        <button class="button button-outline restaurant-detail-blacklist" id="restaurant-detail-blacklist"
+          type="button">⊘ 加入黑名單</button>
+      </section>
+
+      <section class="restaurant-detail-card" aria-labelledby="restaurant-personal-title">
+        <h2 id="restaurant-personal-title">我的店家紀錄</h2>
+        <form class="restaurant-personal-form" id="restaurant-personal-form">
+          <label class="checkbox-label" for="restaurant-personal-visited">
+            <input id="restaurant-personal-visited" name="visited" type="checkbox">
+            我去過
+          </label>
+          <label for="restaurant-personal-visited-date">去過日期</label>
+          <input id="restaurant-personal-visited-date" name="visitedDate" type="date">
+          <label for="restaurant-personal-tags">私人標籤</label>
+          <input id="restaurant-personal-tags" name="tags" type="text" maxlength="1000"
+            placeholder="例如：#下次再訪、#朋友推薦">
+          <p class="restaurant-personal-note">可點選快捷標籤加入，或用逗號輸入自己的標籤。</p>
+          <div class="restaurant-personal-tag-choices" id="restaurant-personal-tag-choices"
+            role="group" aria-label="私人標籤快捷選項">
+            <button class="personal-tag-choice" type="button" data-personal-tag="下次再訪"
+              aria-pressed="false">#下次再訪</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="不會再來"
+              aria-pressed="false">#不會再來</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="家庭聚餐"
+              aria-pressed="false">#家庭聚餐</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="慶生"
+              aria-pressed="false">#慶生</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="有雷"
+              aria-pressed="false">#有雷</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="份量大"
+              aria-pressed="false">#份量大</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="CP值高"
+              aria-pressed="false">#CP值高</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="要排隊"
+              aria-pressed="false">#要排隊</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="有停車位"
+              aria-pressed="false">#有停車位</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="環境安靜"
+              aria-pressed="false">#環境安靜</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="適合久坐"
+              aria-pressed="false">#適合久坐</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="寵物友善"
+              aria-pressed="false">#寵物友善</button>
+            <button class="personal-tag-choice" type="button" data-personal-tag="平價"
+              aria-pressed="false">#平價</button>
+          </div>
+          <label for="restaurant-personal-must-order">必點餐點名稱</label>
+          <div class="restaurant-personal-must-order">
+            <input id="restaurant-personal-must-order" type="text" maxlength="40"
+              placeholder="例如：麻辣鴨血">
+            <button class="button button-outline" id="restaurant-personal-must-order-add"
+              type="button">加入 #必點(餐點)</button>
+          </div>
+          <div class="restaurant-personal-tags" id="restaurant-personal-tags-display"></div>
+          <label for="restaurant-personal-note">個人筆記</label>
+          <textarea id="restaurant-personal-note" name="note" maxlength="500" rows="3"
+            placeholder="記下想點的餐點或自己的用餐心得"></textarea>
+          <button class="button button-outline" type="submit">儲存我的紀錄</button>
+          <p class="restaurant-personal-note">私人標籤、去過日期與筆記只儲存在這個瀏覽器。</p>
+        </form>
+      </section>
+
+      <section class="restaurant-detail-card" aria-labelledby="restaurant-comments-title">
+        <h2 id="restaurant-comments-title">使用者評分與短評</h2>
+        <p class="community-review-warning">
+          公開提醒：送出後，其他使用這個網站的人都會看到你的評論。評論會以匿名方式顯示，不會送到 Google；
+          請勿填寫姓名、電話、地址等個人資料，並以自身用餐經驗為主。送出後可在首頁「我的評論」編輯或刪除。
+        </p>
+        <p class="restaurant-comment-empty" id="community-reviews-state"
+          role="status" aria-live="polite">正在載入公開評論…</p>
+        <ul class="restaurant-comments-list" id="community-reviews-list" aria-live="polite"></ul>
+        <form class="restaurant-comment-form" id="restaurant-comment-form">
+          <label for="restaurant-comment-rating">評分</label>
+          <select id="restaurant-comment-rating" name="rating">
+            <option value="5">5 顆星</option>
+            <option value="4">4 顆星</option>
+            <option value="3">3 顆星</option>
+            <option value="2">2 顆星</option>
+            <option value="1">1 顆星</option>
+          </select>
+          <label for="restaurant-comment-text">新增評論</label>
+          <textarea id="restaurant-comment-text" name="comment" maxlength="300"
+            rows="3" placeholder="分享你的用餐體驗" required></textarea>
+          <button class="button button-primary" type="submit">公開評論</button>
+        </form>
+      </section>
+    </section>
+
     <section class="scr list-screen" id="favorites" aria-labelledby="favorites-title">
       <header class="screen-heading">
         <button class="back-button" type="button" data-go="home" aria-label="返回首頁">←</button>
-        <h1 id="favorites-title">我的最愛</h1>
+        <h1 id="favorites-title">我的口袋名單</h1>
       </header>
-      <p class="page-intro">最愛清單保存在這個瀏覽器，不會同步到其他裝置。</p>
+      <p class="page-intro">口袋名單保存在這個瀏覽器，不會同步到其他裝置。</p>
       <ul class="entry-list" id="favorites-list" aria-live="polite"></ul>
       <p class="empty-state hidden" id="favorites-empty">
-        目前還沒有收藏的餐廳。可以在附近餐廳結果中按下愛心收藏。
+      口袋名單目前是空的。可以在餐廳結果中加入口袋名單。
       </p>
+    </section>
+
+    <section class="scr list-screen" id="my-restaurants" aria-labelledby="my-restaurants-title">
+      <header class="screen-heading">
+        <button class="back-button" type="button" data-go="home" aria-label="返回首頁">←</button>
+        <h1 id="my-restaurants-title">我的店家</h1>
+      </header>
+      <div class="personal-storage-note" role="note">
+        <span aria-hidden="true">🔒</span>
+        <span>私人紀錄只保存在這個瀏覽器，換裝置或清除資料後不會同步。</span>
+      </div>
+      <div class="personal-list-summary" id="personal-restaurants-summary" aria-live="polite"></div>
+      <ul class="entry-list" id="personal-restaurants-list" aria-live="polite"></ul>
+      <p class="empty-state hidden" id="personal-restaurants-empty">
+        還沒有私人店家紀錄。到餐廳詳情填寫「我的店家紀錄」並儲存後，就會收進這裡。
+      </p>
+    </section>
+
+    <section class="scr list-screen" id="my-reviews" aria-labelledby="my-reviews-title">
+      <header class="screen-heading">
+        <button class="back-button" type="button" data-go="home" aria-label="返回首頁">←</button>
+        <h1 id="my-reviews-title">我的評論</h1>
+      </header>
+      <p class="page-intro">
+        你的評論以匿名方式公開。編輯或刪除後，其他使用者看到的內容會同步更新。
+        管理憑證只保存在這個瀏覽器；清除瀏覽資料或更換裝置後，將無法管理已發布的評論。
+        這項管理功能啟用前發布的評論沒有作者憑證，因此不會出現在此清單。
+      </p>
+      <p class="community-reviews-mine-state" id="my-community-reviews-state"
+        role="status" aria-live="polite">正在載入我的評論…</p>
+      <ul class="entry-list my-community-reviews-list" id="my-community-reviews-list"
+        aria-live="polite"></ul>
     </section>
 
     <section class="scr list-screen" id="blacklist" aria-labelledby="blacklist-title">
@@ -276,46 +458,109 @@
         <button class="back-button" type="button" data-go="home" aria-label="返回首頁">←</button>
         <h1 id="custom-title">自製轉盤</h1>
       </header>
-      <p class="page-intro">先新增轉盤類型，再把自己的餐廳放進類型裡；資料保存在這個瀏覽器。</p>
+      <p class="page-intro">建立多組自製轉盤、加入自訂餐廳；資料保存在這個瀏覽器。</p>
 
-      <section class="form-card" aria-labelledby="category-title">
-        <h2 id="category-title">自訂類型</h2>
-        <form id="category-form" class="entry-form">
-          <label for="category-name">類型名稱</label>
+      <section class="form-card" aria-labelledby="custom-wheel-title">
+        <h2 id="custom-wheel-title">我的轉盤</h2>
+        <form id="custom-wheel-form" class="entry-form">
+          <label for="custom-wheel-name">轉盤名稱</label>
           <div class="form-row">
-            <input id="category-name" name="category" type="text" maxlength="30"
-              placeholder="例如：宵夜" required>
-            <button class="button button-primary form-submit" type="submit">新增類型</button>
+            <input id="custom-wheel-name" name="name" type="text" maxlength="30"
+              placeholder="例如：午餐、宵夜、約會" required>
+            <button class="button button-primary form-submit" type="submit">新增轉盤</button>
           </div>
         </form>
-        <ul class="entry-list compact-list" id="custom-category-list" aria-live="polite"></ul>
-        <p class="empty-state hidden" id="custom-category-empty">還沒有自訂類型，先新增一個吧。</p>
+        <div class="template-actions" aria-label="載入預設模板">
+          <span class="field-help">快速套用：</span>
+          <button class="choice" type="button" data-wheel-template="taiwan">台灣小吃</button>
+          <button class="choice" type="button" data-wheel-template="student">學生午餐</button>
+          <button class="choice" type="button" data-wheel-template="night">宵夜</button>
+        </div>
+        <label class="field-label" for="custom-wheel-select">選擇轉盤</label>
+        <select id="custom-wheel-select" class="field-input" aria-label="選擇自製轉盤">
+          <option value="">尚未建立轉盤</option>
+        </select>
+        <div class="custom-wheel-editor hidden" id="custom-wheel-editor">
+          <label class="checkbox-label" for="custom-wheel-emojis">
+            <input id="custom-wheel-emojis" type="checkbox" checked>
+            顯示 emoji
+          </label>
+          <p class="field-help">加入自訂餐廳後，最近吃過的店家會暫時從抽選中略過。</p>
+          <form id="custom-wheel-option-form" class="entry-form custom-option-form">
+            <label for="custom-wheel-option">新增選項</label>
+            <div class="form-row custom-option-row">
+              <input id="custom-wheel-option" name="option" type="text" maxlength="32"
+                placeholder="例如：巷口滷味或餐廳名稱" required>
+              <input id="custom-wheel-emoji" name="emoji" type="text" maxlength="8"
+                aria-label="選項 emoji（選填）" placeholder="🍜">
+              <button class="button button-primary form-submit" type="submit">加入</button>
+            </div>
+          </form>
+          <ul class="entry-list compact-list custom-wheel-options" id="custom-wheel-options"
+            aria-label="轉盤選項"></ul>
+          <p class="empty-state hidden" id="custom-wheel-empty">還沒有選項，先新增或套用模板。</p>
+          <div class="custom-wheel-actions">
+            <button class="button button-primary" id="spin-custom-wheel" type="button">轉這個轉盤</button>
+            <button class="entry-action" id="delete-custom-wheel" type="button">刪除轉盤</button>
+          </div>
+        </div>
+        <p class="empty-state hidden" id="custom-wheel-list-empty">還沒有自製轉盤，新增一個或套用模板吧。</p>
       </section>
 
       <section class="form-card" aria-labelledby="restaurant-title">
         <h2 id="restaurant-title">自訂餐廳</h2>
+        <form id="google-restaurant-search" class="entry-form">
+          <label for="google-restaurant-query">用 Google 搜尋店家（可自動帶入資料）</label>
+          <div class="form-row">
+            <input id="google-restaurant-query" name="query" type="text" maxlength="100"
+              placeholder="輸入店名與地區，例如：台北 大安區 麵店" required>
+            <button class="button button-outline form-submit" type="submit">搜尋店家</button>
+          </div>
+          <p class="field-help">選擇店家後會自動帶入店名、地址、電話、評分及素食資訊。</p>
+        </form>
+        <ul class="entry-list compact-list hidden" id="google-restaurant-results"
+          aria-label="Google 餐廳搜尋結果"></ul>
+        <p class="field-help hidden" id="google-restaurant-search-status" role="status"></p>
         <form id="restaurant-form" class="entry-form">
           <label for="restaurant-name">店名</label>
           <input id="restaurant-name" name="name" type="text" maxlength="60"
             placeholder="例如：巷口麵店" required>
 
-          <label for="restaurant-type">所屬類型</label>
-          <select id="restaurant-type" name="type" required>
-            <option value="">請先選擇類型</option>
-          </select>
+          <fieldset class="restaurant-type-fieldset">
+            <legend>所屬類型（可複選）</legend>
+            <div class="restaurant-type-options" id="restaurant-type-options"
+              aria-describedby="restaurant-type-help">
+              <span>載入餐廳類型…</span>
+            </div>
+          </fieldset>
+          <div class="hidden" id="other-restaurant-type-wrap">
+            <label for="other-restaurant-type">自訂類型</label>
+            <input id="other-restaurant-type" type="text" maxlength="30"
+              placeholder="輸入餐廳類型">
+          </div>
 
           <label for="restaurant-address">地址</label>
           <input id="restaurant-address" name="address" type="text" maxlength="120"
-            placeholder="例如：臺北市大安區和平東路一段" required>
+            placeholder="Google 搜尋會自動填入，也可留空">
+          <input id="restaurant-phone" name="phone" type="hidden">
 
-          <label class="checkbox-label" for="restaurant-vegetarian">
-            <input id="restaurant-vegetarian" name="vegetarian" type="checkbox">
-            這家餐廳提供素食
-          </label>
+          <label for="restaurant-vegetarian">素食標記</label>
+          <select id="restaurant-vegetarian" name="vegetarianLevel">
+            <option value="unknown">尚未確認</option>
+            <option value="vegan">全素</option>
+            <option value="lacto-ovo">蛋奶素</option>
+            <option value="five-spice">五辛素</option>
+            <option value="options">有素食選項</option>
+            <option value="none">無素食選項</option>
+          </select>
+
+          <label for="restaurant-tags">標籤（以逗號分隔）</label>
+          <input id="restaurant-tags" name="tags" type="text" maxlength="120"
+            placeholder="例如：便宜、安靜、有冷氣（選填）">
 
           <button class="button button-primary form-submit" id="restaurant-submit"
             type="submit" disabled>新增餐廳</button>
-          <p class="field-help" id="restaurant-form-help">先新增一個自訂類型，才能新增餐廳。</p>
+          <p class="field-help" id="restaurant-type-help">勾選一個或多個轉盤類型；選「其他（自行輸入）」可新增自訂類型。</p>
         </form>
         <ul class="entry-list compact-list" id="custom-restaurant-list" aria-live="polite"></ul>
         <p class="empty-state hidden" id="custom-restaurant-empty">還沒有自訂餐廳。</p>
@@ -327,14 +572,14 @@
 
   <!-- JavaScript 依照相依順序載入；自製轉盤和清單功能放在共用函式之後。 -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="js/data.js?v=3"></script>
-  <script src="js/core.js"></script>
+  <script src="js/data.js?v=4"></script>
+  <script src="js/core.js?v=3"></script>
   <script src="js/location.js?v=3"></script>
   <script src="js/filter.js"></script>
-  <script src="js/wheel.js"></script>
-  <script src="js/api.js"></script>
-  <script src="js/restaurants.js"></script>
-  <script src="js/custom.js"></script>
-  <script src="js/lists.js"></script>
+  <script src="js/wheel.js?v=8"></script>
+  <script src="js/api.js?v=10"></script>
+  <script src="js/restaurants.js?v=15"></script>
+  <script src="js/custom.js?v=9"></script>
+  <script src="js/lists.js?v=4"></script>
 </body>
 </html>

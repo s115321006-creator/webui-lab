@@ -30,18 +30,23 @@ S.cust = Array.isArray(S.cust) ? S.cust : [];
 S.custR = Array.isArray(S.custR) ? S.custR : [];
 S.fav = Array.isArray(S.fav) ? S.fav : [];
 S.bl = Array.isArray(S.bl) ? S.bl : [];
+S.comments = S.comments && typeof S.comments === 'object' ? S.comments : {};
+S.personal = S.personal && typeof S.personal === 'object' &&
+  !Array.isArray(S.personal) ? S.personal : {};
 
 function saveLocalState() {
   try {
     localStorage.setItem('foodDemo4', JSON.stringify(S));
+    return true;
   } catch (error) {
     console.error('儲存資料失敗。', error);
     toast('資料無法儲存，請檢查瀏覽器的儲存空間設定。');
+    return false;
   }
 }
 
 function save() {
-  saveLocalState();
+  return saveLocalState();
 }
 
 var F = {

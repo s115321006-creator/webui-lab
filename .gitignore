@@ -21,3 +21,6 @@ Thumbs.db
 # 日誌
 *.log
 npm-debug.log*
+
+# 本機使用者評論資料庫
+community_reviews.sqlite3*

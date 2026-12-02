@@ -1,21 +1,26 @@
+import hashlib
 import json
 import logging
 import math
 import os
 import re
 import socket
+import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 load_dotenv()
 
@@ -24,6 +29,9 @@ PLACES_PROVIDER = os.getenv("PLACES_PROVIDER", "google").strip().lower() or "goo
 GOOGLE_PLACES_API_KEY = os.getenv("GOOGLE_PLACES_API_KEY", "").strip()
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "site" / "data"
+COMMUNITY_REVIEWS_DB = Path(
+    os.getenv("COMMUNITY_REVIEWS_DB", str(BASE_DIR / "community_reviews.sqlite3"))
+).resolve()
 CATEGORIES_PATH = DATA_DIR / "categories.json"
 CATEGORIES = json.loads(CATEGORIES_PATH.read_text(encoding="utf-8"))
 CATEGORIES_BY_NAME = {category["name"]: category for category in CATEGORIES}
@@ -33,8 +41,22 @@ PLACES_RATE_LIMIT = 30
 PLACES_RATE_WINDOW_SECONDS = 60
 GOOGLE_FIELD_MASK = (
     "places.id,places.displayName,places.location,places.formattedAddress,"
-    "places.rating,places.userRatingCount,places.types,places.businessStatus,"
-    "places.servesVegetarianFood"
+    "places.addressComponents,places.nationalPhoneNumber,places.googleMapsUri,places.rating,"
+    "places.userRatingCount,places.types,places.primaryType,"
+    "places.primaryTypeDisplayName,places.businessStatus,"
+    "places.currentOpeningHours.openNow,places.reviews.rating,places.reviews.text,"
+    "places.reviews.originalText,"
+    "places.reviews.relativePublishTimeDescription,"
+    "places.reviews.authorAttribution.displayName,"
+    "places.reviews.authorAttribution.uri,places.dineIn,places.takeout,"
+    "places.delivery,places.reservable,places.goodForGroups,"
+    "places.goodForChildren,places.outdoorSeating,places.servesBeer,"
+    "places.servesWine,places.servesVegetarianFood,"
+    "places.accessibilityOptions.wheelchairAccessibleEntrance,"
+    "places.parkingOptions.freeParkingLot,places.parkingOptions.paidParkingLot,"
+    "places.parkingOptions.freeStreetParking,places.parkingOptions.paidStreetParking,"
+    "places.parkingOptions.freeGarageParking,places.parkingOptions.paidGarageParking,"
+    "places.parkingOptions.valetParking,places.editorialSummary"
 )
 OVERPASS_ENDPOINT = "https://overpass-api.de/api/interpreter"
 OVERPASS_USER_AGENT = "webui-lab-restaurant-search/1.0"
@@ -44,6 +66,114 @@ places_cache: OrderedDict[tuple[Any, ...], tuple[float, list[dict[str, Any]]]] =
 places_cache_lock = threading.Lock()
 places_rate_limit: dict[str, list[float]] = {}
 places_rate_limit_lock = threading.Lock()
+community_review_rate_limit: dict[str, list[float]] = {}
+community_review_rate_limit_lock = threading.Lock()
+COMMUNITY_REVIEW_RATE_LIMIT = 5
+COMMUNITY_REVIEW_RATE_WINDOW_SECONDS = 3600
+
+
+class CommunityReviewPayload(BaseModel):
+    place_id: str = Field(alias="placeId", min_length=1, max_length=200)
+    restaurant_name: str = Field(alias="restaurantName", min_length=1, max_length=200)
+    rating: int = Field(ge=1, le=5)
+    text: str = Field(min_length=1, max_length=300)
+
+
+class CommunityReviewEditPayload(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    text: str = Field(min_length=1, max_length=300)
+
+
+def hash_review_owner_token(token: str | None) -> str:
+    """驗證評論管理權杖格式並只回傳其雜湊。"""
+    if not token or not re.fullmatch(r"[a-f0-9]{64}", token):
+        raise HTTPException(status_code=401, detail="無法驗證這則評論的管理權限。")
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def connect_community_reviews_db() -> sqlite3.Connection:
+    """建立評論資料庫並確保資料表與索引存在。"""
+    COMMUNITY_REVIEWS_DB.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(COMMUNITY_REVIEWS_DB, timeout=5)
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 5000")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS community_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                place_id TEXT NOT NULL,
+                restaurant_name TEXT NOT NULL,
+                rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 300),
+                created_at TEXT NOT NULL,
+                owner_token_hash TEXT,
+                updated_at TEXT
+            )
+            """
+        )
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(community_reviews)")
+        }
+        if "owner_token_hash" not in columns:
+            connection.execute(
+                "ALTER TABLE community_reviews ADD COLUMN owner_token_hash TEXT"
+            )
+        if "updated_at" not in columns:
+            connection.execute(
+                "ALTER TABLE community_reviews ADD COLUMN updated_at TEXT"
+            )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS community_review_owners (
+                review_id INTEGER NOT NULL
+                    REFERENCES community_reviews(id) ON DELETE CASCADE,
+                owner_token_hash TEXT NOT NULL,
+                PRIMARY KEY (review_id, owner_token_hash)
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO community_review_owners (review_id, owner_token_hash)
+            SELECT id, owner_token_hash
+            FROM community_reviews
+            WHERE owner_token_hash IS NOT NULL
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS community_reviews_place_created
+            ON community_reviews (place_id, created_at DESC, id DESC)
+            """
+        )
+        connection.commit()
+    except sqlite3.Error:
+        connection.close()
+        raise
+    return connection
+
+
+def is_community_review_rate_limited(client_ip: str, now: float) -> bool:
+    """每個來源每小時最多新增五則公開評論，並清除過期計數。"""
+    with community_review_rate_limit_lock:
+        for ip, timestamps in list(community_review_rate_limit.items()):
+            active = [
+                stamp for stamp in timestamps
+                if now - stamp < COMMUNITY_REVIEW_RATE_WINDOW_SECONDS
+            ]
+            if active:
+                community_review_rate_limit[ip] = active
+            else:
+                del community_review_rate_limit[ip]
+
+        timestamps = community_review_rate_limit.setdefault(client_ip, [])
+        if len(timestamps) >= COMMUNITY_REVIEW_RATE_LIMIT:
+            return True
+        timestamps.append(now)
+        return False
 
 
 class PlacesProviderError(Exception):
@@ -144,6 +274,104 @@ def build_map_url(name: str, place_id: str | None, address: str) -> str:
     return map_url
 
 
+def localized_text(value: Any) -> str:
+    if isinstance(value, dict):
+        text = value.get("text")
+        if isinstance(text, dict):
+            text = text.get("text")
+        return str(text or "").strip()
+    return str(value or "").strip()
+
+
+def serialize_google_reviews(reviews: Any) -> list[dict[str, Any]]:
+    """Expose at most five Google review samples without persisting their content."""
+    if not isinstance(reviews, list):
+        return []
+
+    serialized: list[dict[str, Any]] = []
+    for review in reviews[:5]:
+        if not isinstance(review, dict):
+            continue
+        author = review.get("authorAttribution")
+        if not isinstance(author, dict):
+            author = {}
+        rating = review.get("rating")
+        serialized.append({
+            "authorName": str(author.get("displayName") or "").strip(),
+            "authorUri": str(author.get("uri") or "").strip(),
+            "rating": (
+                float(rating)
+                if isinstance(rating, (int, float))
+                and not isinstance(rating, bool)
+                and math.isfinite(float(rating))
+                and 1 <= float(rating) <= 5
+                else None
+            ),
+            "relativeTime": str(
+                review.get("relativePublishTimeDescription") or ""
+            ).strip(),
+            "text": localized_text(review.get("text"))
+                or localized_text(review.get("originalText")),
+        })
+    return serialized
+
+
+def extract_locality(place: dict[str, Any]) -> str:
+    components = place.get("addressComponents")
+    if not isinstance(components, list):
+        return ""
+    preferred_types = (
+        "locality",
+        "postal_town",
+        "sublocality_level_1",
+        "administrative_area_level_3",
+        "administrative_area_level_2",
+        "administrative_area_level_1",
+    )
+    for component_type in preferred_types:
+        for component in components:
+            if not isinstance(component, dict):
+                continue
+            types = component.get("types")
+            if isinstance(types, list) and component_type in types:
+                return str(component.get("longText") or component.get("shortText") or "")
+    return ""
+
+
+def extract_structured_info(place: dict[str, Any]) -> dict[str, bool]:
+    parking_options = place.get("parkingOptions")
+    if not isinstance(parking_options, dict):
+        parking_options = {}
+    parking_fields = (
+        "freeParkingLot",
+        "paidParkingLot",
+        "freeStreetParking",
+        "paidStreetParking",
+        "freeGarageParking",
+        "paidGarageParking",
+        "valetParking",
+    )
+    accessibility_options = place.get("accessibilityOptions")
+    if not isinstance(accessibility_options, dict):
+        accessibility_options = {}
+    return {
+        "dineIn": place.get("dineIn") is True,
+        "takeout": place.get("takeout") is True,
+        "delivery": place.get("delivery") is True,
+        "reservable": place.get("reservable") is True,
+        "goodForGroups": place.get("goodForGroups") is True,
+        "goodForChildren": place.get("goodForChildren") is True,
+        "outdoorSeating": place.get("outdoorSeating") is True,
+        "servesBeer": place.get("servesBeer") is True,
+        "servesWine": place.get("servesWine") is True,
+        "servesVegetarianFood": place.get("servesVegetarianFood") is True,
+        "wheelchairAccessibleEntrance": (
+            accessibility_options.get("wheelchairAccessibleEntrance") is True
+        ),
+        "parking": any(parking_options.get(field) is True for field in parking_fields),
+    }
+
+
 def normalized_restaurant(
     place_id: str,
     name: str,
@@ -157,10 +385,16 @@ def normalized_restaurant(
     veg_level: str = "unknown",
     rating: float | None = None,
     rating_count: int | None = None,
+    place_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """將地圖服務資料整理成前端固定使用的餐廳欄位。"""
+    place_data = place_data or {}
+    opening_hours = place_data.get("currentOpeningHours")
+    if not isinstance(opening_hours, dict):
+        opening_hours = {}
     return {
         "id": place_id,
+        "dataSource": "google" if place_data else "osm",
         "name": name,
         "category": category_name,
         "lat": latitude,
@@ -173,7 +407,21 @@ def normalized_restaurant(
         "address": address,
         "rating": rating,
         "ratingCount": rating_count,
-        "mapUrl": build_map_url(name, place_id, address),
+        "mapUrl": str(place_data.get("googleMapsUri") or build_map_url(name, place_id, address)),
+        "googleMapsUri": str(place_data.get("googleMapsUri") or ""),
+        "locality": extract_locality(place_data),
+        "primaryTypeDisplayName": localized_text(
+            place_data.get("primaryTypeDisplayName")
+        ),
+        "businessStatus": str(place_data.get("businessStatus") or ""),
+        "isOpen": (
+            opening_hours.get("openNow")
+            if isinstance(opening_hours.get("openNow"), bool)
+            else None
+        ),
+        "editorialSummary": localized_text(place_data.get("editorialSummary")),
+        "structuredInfo": extract_structured_info(place_data),
+        "reviews": serialize_google_reviews(place_data.get("reviews")),
     }
 
 
@@ -241,6 +489,7 @@ def search_google_places(
 
     payload = {
         "textQuery": category["query"],
+        "languageCode": "zh-TW",
         "locationBias": {
             "circle": {
                 "center": {"latitude": latitude, "longitude": longitude},
@@ -346,6 +595,7 @@ def search_google_places(
                 and place["userRatingCount"] >= 0
                 else None
             ),
+            place_data=place,
         ))
     return sorted(results, key=lambda restaurant: restaurant["distance"])[:20]
 
@@ -446,6 +696,95 @@ def search_openstreetmap(
     return sorted(results, key=lambda restaurant: restaurant["distance"])[:20]
 
 
+@app.get("/api/places/search")
+def search_places_by_text(request: Request, q: str | None = None) -> dict[str, Any]:
+    """透過後端 Google Places API 搜尋店名，避免將 API Key 暴露給瀏覽器。"""
+    query = (q or "").strip()
+    if not 2 <= len(query) <= 100:
+        raise HTTPException(status_code=400, detail="請輸入 2 到 100 個字元的店名或地區。")
+    client_ip = request.client.host if request.client else "unknown"
+    if is_rate_limited(client_ip, time.monotonic()):
+        raise HTTPException(status_code=429, detail="搜尋次數已達上限，請稍後再試。")
+    if not GOOGLE_PLACES_API_KEY:
+        raise HTTPException(status_code=503, detail="Google 餐廳搜尋尚未設定 API Key。")
+
+    try:
+        data = request_json(
+            "https://places.googleapis.com/v1/places:searchText",
+            {"textQuery": query, "maxResultCount": 8, "languageCode": "zh-TW"},
+            {
+                "Content-Type": "application/json",
+                "X-Goog-Api-Key": GOOGLE_PLACES_API_KEY,
+                "X-Goog-FieldMask": (
+                    GOOGLE_FIELD_MASK
+                ),
+            },
+        )
+    except PlacesProviderError as error:
+        logger.warning("Google 店名搜尋失敗：error_type=%s", str(error))
+        raise HTTPException(
+            status_code=502,
+            detail="Google 搜尋服務暫時無法使用，請稍後重試。",
+        ) from error
+
+    places = data.get("places", [])
+    if not isinstance(places, list):
+        raise HTTPException(status_code=502, detail="Google 搜尋回傳的資料格式不正確。")
+
+    results = []
+    for place in places:
+        if not isinstance(place, dict) or place.get("businessStatus") == "CLOSED_PERMANENTLY":
+            continue
+        display_name = place.get("displayName") or {}
+        if not isinstance(display_name, dict):
+            continue
+        name = display_name.get("text")
+        place_id = place.get("id")
+        if not isinstance(name, str) or not name.strip() or not isinstance(place_id, str):
+            continue
+        rating = place.get("rating")
+        rating_count = place.get("userRatingCount")
+        serves_vegetarian_food = place.get("servesVegetarianFood")
+        opening_hours = place.get("currentOpeningHours")
+        if not isinstance(opening_hours, dict):
+            opening_hours = {}
+        results.append({
+            "name": name.strip(),
+            "dataSource": "google",
+            "address": str(place.get("formattedAddress") or ""),
+            "phone": str(place.get("nationalPhoneNumber") or ""),
+            "rating": (
+                float(rating)
+                if isinstance(rating, (int, float)) and math.isfinite(float(rating))
+                else None
+            ),
+            "ratingCount": (
+                rating_count
+                if isinstance(rating_count, int) and rating_count >= 0
+                else None
+            ),
+            "vegetarian": serves_vegetarian_food if isinstance(serves_vegetarian_food, bool) else None,
+            "mapUrl": str(place.get("googleMapsUri") or build_map_url(
+                name.strip(), place_id, str(place.get("formattedAddress") or "")
+            )),
+            "googleMapsUri": str(place.get("googleMapsUri") or ""),
+            "locality": extract_locality(place),
+            "primaryTypeDisplayName": localized_text(
+                place.get("primaryTypeDisplayName")
+            ),
+            "businessStatus": str(place.get("businessStatus") or ""),
+            "isOpen": (
+                opening_hours.get("openNow")
+                if isinstance(opening_hours.get("openNow"), bool)
+                else None
+            ),
+            "editorialSummary": localized_text(place.get("editorialSummary")),
+            "structuredInfo": extract_structured_info(place),
+            "reviews": serialize_google_reviews(place.get("reviews")),
+        })
+    return {"places": results}
+
+
 @app.get("/api/restaurants")
 def get_restaurants(
     request: Request,
@@ -456,7 +795,7 @@ def get_restaurants(
     veg: str | None = None,
     vegMode: str | None = None,
 ) -> dict[str, Any]:
-    """驗證搜尋條件、限流、查快取，再呼叫目前選定的資料來源。"""
+    """驗證搜尋條件與限流；Google 即時查詢，僅快取 OpenStreetMap 結果。"""
     client_ip = request.client.host if request.client else "unknown"
     if is_rate_limited(client_ip, time.monotonic()):
         raise HTTPException(status_code=429, detail="搜尋次數已達上限，請稍後再試。")
@@ -479,18 +818,19 @@ def get_restaurants(
         vegetarian_only,
         vegetarian_mode if vegetarian_only else "not-vegetarian-search",
     )
-    now = time.monotonic()
-    with places_cache_lock:
-        cached = places_cache.get(cache_key)
-        if cached and now - cached[0] < PLACES_CACHE_TTL_SECONDS:
-            places_cache.move_to_end(cache_key)
-            logger.info("餐廳搜尋快取命中：category=%s radius=%s", category, search_radius)
-            return {"restaurants": cached[1], "usedRadius": search_radius}
-        if cached:
-            del places_cache[cache_key]
-
     if PLACES_PROVIDER not in {"google", "osm"}:
         raise HTTPException(status_code=503, detail="餐廳搜尋服務的資料來源設定不正確。")
+
+    if PLACES_PROVIDER == "osm":
+        now = time.monotonic()
+        with places_cache_lock:
+            cached = places_cache.get(cache_key)
+            if cached and now - cached[0] < PLACES_CACHE_TTL_SECONDS:
+                places_cache.move_to_end(cache_key)
+                logger.info("餐廳搜尋快取命中：category=%s radius=%s", category, search_radius)
+                return {"restaurants": cached[1], "usedRadius": search_radius}
+            if cached:
+                del places_cache[cache_key]
 
     try:
         if PLACES_PROVIDER == "google":
@@ -524,12 +864,218 @@ def get_restaurants(
             detail="餐廳搜尋服務暫時無法使用，請稍後重試。",
         ) from error
 
-    with places_cache_lock:
-        places_cache[cache_key] = (time.monotonic(), restaurants)
-        places_cache.move_to_end(cache_key)
-        while len(places_cache) > PLACES_CACHE_MAX_ENTRIES:
-            places_cache.popitem(last=False)
+    if PLACES_PROVIDER == "osm":
+        with places_cache_lock:
+            places_cache[cache_key] = (time.monotonic(), restaurants)
+            places_cache.move_to_end(cache_key)
+            while len(places_cache) > PLACES_CACHE_MAX_ENTRIES:
+                places_cache.popitem(last=False)
     return {"restaurants": restaurants, "usedRadius": search_radius}
+
+
+@app.get("/api/community-reviews")
+def get_community_reviews(placeId: str | None = None) -> dict[str, Any]:
+    """讀取所有訪客都看得到的店家短評。"""
+    place_id = (placeId or "").strip()
+    if not place_id or len(place_id) > 200 or any(ord(char) < 32 for char in place_id):
+        raise HTTPException(status_code=400, detail="店家識別資料不正確。")
+
+    with closing(connect_community_reviews_db()) as connection:
+        rows = connection.execute(
+            """
+            SELECT id, restaurant_name, rating, text, created_at, updated_at
+            FROM community_reviews
+            WHERE place_id = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 100
+            """,
+            (place_id,),
+        ).fetchall()
+    return {
+        "reviews": [
+            {
+                "id": row["id"],
+                "restaurantName": row["restaurant_name"],
+                "author": "匿名使用者",
+                "rating": row["rating"],
+                "text": row["text"],
+                "createdAt": row["created_at"],
+                "updatedAt": row["updated_at"],
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.get("/api/community-reviews/mine")
+def get_my_community_reviews(
+    response: Response,
+    review_owner_token: str | None = Header(default=None, alias="X-Review-Owner-Token"),
+) -> dict[str, Any]:
+    """列出由目前瀏覽器評論管理權杖建立的公開評論。"""
+    response.headers["Cache-Control"] = "no-store"
+    token_hash = hash_review_owner_token(review_owner_token)
+    with closing(connect_community_reviews_db()) as connection:
+        rows = connection.execute(
+            """
+            SELECT r.id, r.place_id, r.restaurant_name, r.rating, r.text,
+                   r.created_at, r.updated_at
+            FROM community_reviews AS r
+            JOIN community_review_owners AS o ON o.review_id = r.id
+            WHERE o.owner_token_hash = ?
+            ORDER BY r.created_at DESC, r.id DESC
+            """,
+            (token_hash,),
+        ).fetchall()
+    return {
+        "reviews": [
+            {
+                "id": row["id"],
+                "placeId": row["place_id"],
+                "restaurantName": row["restaurant_name"],
+                "author": "匿名使用者",
+                "rating": row["rating"],
+                "text": row["text"],
+                "createdAt": row["created_at"],
+                "updatedAt": row["updated_at"],
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.post("/api/community-reviews", status_code=201)
+def create_community_review(
+    payload: CommunityReviewPayload,
+    request: Request,
+    review_owner_token: str | None = Header(default=None, alias="X-Review-Owner-Token"),
+) -> dict[str, Any]:
+    """儲存公開短評；內容會對所有網站訪客顯示。"""
+    token_hash = hash_review_owner_token(review_owner_token)
+    place_id = payload.place_id.strip()
+    restaurant_name = payload.restaurant_name.strip()
+    text = payload.text.strip()
+    if (
+        not place_id
+        or len(place_id) > 200
+        or any(ord(char) < 32 for char in place_id)
+        or not restaurant_name
+        or len(restaurant_name) > 200
+        or not text
+    ):
+        raise HTTPException(status_code=400, detail="請檢查店家名稱與評論內容。")
+
+    client_ip = request.client.host if request.client else "unknown"
+    if is_community_review_rate_limited(client_ip, time.monotonic()):
+        raise HTTPException(status_code=429, detail="評論送出次數已達上限，請稍後再試。")
+
+    created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(connect_community_reviews_db()) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO community_reviews
+                (place_id, restaurant_name, rating, text, created_at, owner_token_hash)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (place_id, restaurant_name, payload.rating, text, created_at, token_hash),
+        )
+        review_id = cursor.lastrowid
+        connection.execute(
+            """
+            INSERT INTO community_review_owners (review_id, owner_token_hash)
+            VALUES (?, ?)
+            """,
+            (review_id, token_hash),
+        )
+        connection.commit()
+
+    return {
+        "review": {
+            "id": review_id,
+            "restaurantName": restaurant_name,
+            "author": "匿名使用者",
+            "rating": payload.rating,
+            "text": text,
+            "createdAt": created_at,
+            "updatedAt": None,
+        }
+    }
+
+
+@app.put("/api/community-reviews/{review_id}")
+def update_community_review(
+    review_id: int,
+    payload: CommunityReviewEditPayload,
+    review_owner_token: str | None = Header(default=None, alias="X-Review-Owner-Token"),
+) -> dict[str, Any]:
+    """只允許持有原作者管理權杖者修改評論。"""
+    token_hash = hash_review_owner_token(review_owner_token)
+    text = payload.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="請輸入評論內容。")
+
+    updated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(connect_community_reviews_db()) as connection:
+        cursor = connection.execute(
+            """
+            UPDATE community_reviews
+            SET rating = ?, text = ?, updated_at = ?
+            WHERE id = ? AND EXISTS (
+                SELECT 1
+                FROM community_review_owners
+                WHERE review_id = community_reviews.id AND owner_token_hash = ?
+            )
+            """,
+            (payload.rating, text, updated_at, review_id, token_hash),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=404, detail="找不到可編輯的評論。")
+        connection.commit()
+        row = connection.execute(
+            """
+            SELECT id, place_id, restaurant_name, rating, text, created_at, updated_at
+            FROM community_reviews
+            WHERE id = ?
+            """,
+            (review_id,),
+        ).fetchone()
+
+    return {
+        "review": {
+            "id": row["id"],
+            "placeId": row["place_id"],
+            "restaurantName": row["restaurant_name"],
+            "author": "匿名使用者",
+            "rating": row["rating"],
+            "text": row["text"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+        }
+    }
+
+
+@app.delete("/api/community-reviews/{review_id}", status_code=204)
+def delete_community_review(
+    review_id: int,
+    review_owner_token: str | None = Header(default=None, alias="X-Review-Owner-Token"),
+) -> None:
+    """只允許持有原作者管理權杖者刪除評論。"""
+    token_hash = hash_review_owner_token(review_owner_token)
+    with closing(connect_community_reviews_db()) as connection:
+        cursor = connection.execute(
+            """
+            DELETE FROM community_reviews
+            WHERE id = ? AND EXISTS (
+                SELECT 1
+                FROM community_review_owners
+                WHERE review_id = community_reviews.id AND owner_token_hash = ?
+            )
+            """,
+            (review_id, token_hash),
+        )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=404, detail="找不到可刪除的評論。")
+        connection.commit()
 
 
 app.mount("/css", StaticFiles(directory=str(BASE_DIR / "css")), name="css")
